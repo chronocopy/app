@@ -1,0 +1,4 @@
+/target
+.DS_Store
+# Personal settings, which may hold a password
+*.local.toml
