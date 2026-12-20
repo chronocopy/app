@@ -1,5 +1,7 @@
 # Commands
 
+This page lists every command that chronocopy offers, together with the same help text that you get in the terminal when you run `chronocopy help <command>`.
+
 ## `chronocopy`
 
 ```text

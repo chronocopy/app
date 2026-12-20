@@ -1,7 +1,11 @@
-//! Gitignore-style globs: the config's include/exclude rules and the `<source>/<glob>` selectors.
+//! Gitignore-style globs: the config's include/exclude rules, the `.gitignore` files of a source and
+//! the `<source>/<glob>` selectors.
+
+use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
 use super::types::FileKey;
 
@@ -43,30 +47,96 @@ impl Globs {
 
     /// True if the path or any folder above it matches.
     fn matches_path(&self, path: &str) -> bool {
-        self.files.is_match(path) || path.match_indices('/').any(|(i, _)| self.dirs.is_match(&path[..i]))
+        self.files.is_match(path) || parents(path).any(|parent| self.dirs.is_match(parent))
+    }
+
+    /// True if the folder or any folder above it matches.
+    fn matches_dir(&self, dir: &str) -> bool {
+        self.dirs.is_match(dir) || parents(dir).any(|parent| self.dirs.is_match(parent))
     }
 }
 
-/// The include and exclude rules of one source. Excludes win.
+/// The folders above a relative path, outermost first.
+pub fn parents(path: &str) -> impl Iterator<Item = &str> {
+    path.match_indices('/').map(|(i, _)| &path[..i])
+}
+
+/// The `.gitignore` files of one source, by the folder that holds each; `""` is the source itself.
+#[derive(Debug, Default)]
+pub struct Ignores(BTreeMap<String, Gitignore>);
+
+impl Ignores {
+    /// Adds the `.gitignore` of `folder`. Returns what is wrong with the lines that were left out.
+    pub fn add(&mut self, folder: &str, text: &str) -> Vec<String> {
+        let mut builder = GitignoreBuilder::new("");
+        let mut errors = Vec::new();
+        for (number, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+            if let Err(error) = builder.add_line(None, line) {
+                errors.push(format!("line {}: {error}", number + 1));
+            }
+        }
+        match builder.build() {
+            Ok(matcher) => {
+                self.0.insert(folder.into(), matcher);
+            }
+            Err(error) => errors.push(error.to_string()),
+        }
+        errors
+    }
+
+    /// Whether this entry is ignored, not looking at its parents. The deepest file that says
+    /// anything about it wins.
+    fn matches(&self, path: &str, is_dir: bool) -> bool {
+        path.rmatch_indices('/')
+            .map(|(i, _)| (&path[..i], &path[i + 1..]))
+            .chain([("", path)])
+            .find_map(|(folder, rest)| {
+                let found = self.0.get(folder)?.matched(rest, is_dir);
+                (!found.is_none()).then(|| found.is_ignore())
+            })
+            .unwrap_or_default()
+    }
+}
+
+/// What one source backs up. Excludes win over everything.
 #[derive(Debug, Clone, Default)]
 pub struct Rules {
     include: Option<Globs>,
     exclude: Globs,
+    /// `None` if `.gitignore` files are not obeyed, else what is kept although they ignore it.
+    keep: Option<Globs>,
 }
 
 impl Rules {
-    pub fn new(include: &[String], exclude: &[String]) -> Result<Self> {
+    /// `gitignore` is the keep list of a source that obeys `.gitignore` files.
+    pub fn new(include: &[String], exclude: &[String], gitignore: Option<&[String]>) -> Result<Self> {
         let include = (!include.is_empty()).then(|| Globs::new(include, true)).transpose()?;
-        Ok(Self { include, exclude: Globs::new(exclude, true)? })
+        let keep = gitignore.map(|keep| Globs::new(keep, true)).transpose()?;
+        Ok(Self { include, exclude: Globs::new(exclude, true)?, keep })
+    }
+
+    pub fn reads_gitignore(&self) -> bool {
+        self.keep.is_some()
     }
 
     /// Whether the walk should skip this folder entirely. Its parents are already known to be included.
-    pub fn prunes(&self, dir: &str) -> bool {
-        self.exclude.dirs.is_match(dir)
+    pub fn prunes(&self, dir: &str, ignores: &Ignores) -> bool {
+        self.exclude.dirs.is_match(dir) || self.ignored(dir, true, ignores)
     }
 
-    pub fn selects(&self, file: &str) -> bool {
-        !self.exclude.matches_path(file) && self.include.as_ref().is_none_or(|globs| globs.matches_path(file))
+    pub fn selects(&self, file: &str, ignores: &Ignores) -> bool {
+        !self.exclude.matches_path(file)
+            && self.include.as_ref().is_none_or(|globs| globs.matches_path(file))
+            && !parents(file).any(|dir| self.ignored(dir, true, ignores))
+            && !self.ignored(file, false, ignores)
+    }
+
+    /// Ignored by a `.gitignore` and not kept, not looking at whether its parents are.
+    fn ignored(&self, path: &str, is_dir: bool, ignores: &Ignores) -> bool {
+        self.keep.as_ref().is_some_and(|keep| {
+            let kept = if is_dir { keep.matches_dir(path) } else { keep.matches_path(path) };
+            !kept && ignores.matches(path, is_dir)
+        })
     }
 }
 
@@ -99,44 +169,102 @@ mod tests {
     }
 
     fn rules(include: &[&str], exclude: &[&str]) -> Rules {
-        Rules::new(&strings(include), &strings(exclude)).unwrap()
+        Rules::new(&strings(include), &strings(exclude), None).unwrap()
+    }
+
+    fn obeying(keep: &[&str], exclude: &[&str]) -> Rules {
+        Rules::new(&[], &strings(exclude), Some(&strings(keep))).unwrap()
+    }
+
+    fn ignores(files: &[(&str, &str)]) -> Ignores {
+        let mut ignores = Ignores::default();
+        for (folder, text) in files {
+            assert!(ignores.add(folder, text).is_empty());
+        }
+        ignores
     }
 
     #[test]
     fn slash_less_patterns_match_at_any_depth() {
         let rules = rules(&[], &["node_modules", "*.log"]);
-        assert!(rules.prunes("a/b/node_modules"));
-        assert!(!rules.selects("a/node_modules/x/y.js"));
-        assert!(!rules.selects("deep/down/x.log"));
-        assert!(rules.selects("src/main.rs"));
+        assert!(rules.prunes("a/b/node_modules", &Ignores::default()));
+        assert!(!rules.selects("a/node_modules/x/y.js", &Ignores::default()));
+        assert!(!rules.selects("deep/down/x.log", &Ignores::default()));
+        assert!(rules.selects("src/main.rs", &Ignores::default()));
     }
 
     #[test]
     fn leading_slash_anchors_and_star_stops_at_slash() {
         let rules = rules(&[], &["/build", "docs/*.tmp"]);
-        assert!(!rules.selects("build/out"));
-        assert!(rules.selects("src/build/out"));
-        assert!(!rules.selects("docs/a.tmp"));
-        assert!(rules.selects("docs/sub/a.tmp"));
+        assert!(!rules.selects("build/out", &Ignores::default()));
+        assert!(rules.selects("src/build/out", &Ignores::default()));
+        assert!(!rules.selects("docs/a.tmp", &Ignores::default()));
+        assert!(rules.selects("docs/sub/a.tmp", &Ignores::default()));
     }
 
     #[test]
     fn subtree_excludes_prune_the_folder_but_not_a_file_of_that_name() {
         let rules = rules(&[], &["**/target/**", "cache/"]);
-        assert!(rules.prunes("x/target"));
-        assert!(rules.selects("x/target"));
-        assert!(!rules.selects("x/target/debug/a"));
-        assert!(rules.selects("cache"));
-        assert!(!rules.selects("cache/a"));
+        assert!(rules.prunes("x/target", &Ignores::default()));
+        assert!(rules.selects("x/target", &Ignores::default()));
+        assert!(!rules.selects("x/target/debug/a", &Ignores::default()));
+        assert!(rules.selects("cache", &Ignores::default()));
+        assert!(!rules.selects("cache/a", &Ignores::default()));
     }
 
     #[test]
     fn excludes_win_over_includes() {
         let rules = rules(&["work", "*.md"], &["work/secret"]);
-        assert!(rules.selects("work/a.txt"));
-        assert!(rules.selects("other/readme.md"));
-        assert!(!rules.selects("other/a.txt"));
-        assert!(!rules.selects("work/secret/a.md"));
+        assert!(rules.selects("work/a.txt", &Ignores::default()));
+        assert!(rules.selects("other/readme.md", &Ignores::default()));
+        assert!(!rules.selects("other/a.txt", &Ignores::default()));
+        assert!(!rules.selects("work/secret/a.md", &Ignores::default()));
+    }
+
+    #[test]
+    fn gitignore_files_apply_below_their_folder_and_deeper_ones_win() {
+        let found =
+            ignores(&[("", "\u{feff}# comment\r\n*.log\r\ntarget/\n/only-top\n"), ("app", "!keep.log\n/dist\n")]);
+        let rules = obeying(&[], &[]);
+        let picks = |file| rules.selects(file, &found);
+        assert!(!picks("a.log") && !picks("app/x/a.log"));
+        assert!(picks("app/keep.log") && picks("app/x/keep.log") && !picks("keep.log"));
+        assert!(!picks("app/target/a") && picks("target"), "a trailing slash means folders only");
+        assert!(!picks("only-top") && picks("app/only-top"));
+        assert!(!picks("app/dist/a") && picks("dist/a") && picks("app/x/dist/a"));
+        assert!(rules.prunes("app/target", &found) && !rules.prunes("app", &found));
+        // Switched off, the same files change nothing.
+        assert!(Rules::default().selects("a.log", &found));
+    }
+
+    #[test]
+    fn nothing_inside_an_ignored_folder_comes_back() {
+        let found = ignores(&[("", "out/\n!out/a\n"), ("out", "!b\n")]);
+        let rules = obeying(&[], &[]);
+        assert!(!rules.selects("out/a", &found));
+        assert!(!rules.selects("out/b", &found));
+    }
+
+    #[test]
+    fn keep_beats_gitignore_and_exclude_beats_keep() {
+        let found = ignores(&[("", ".env*\nsecrets/\ndist/\n*.key\n")]);
+        let rules = obeying(&[".env*", "secrets/"], &[".env.test"]);
+        assert!(rules.selects(".env", &found) && rules.selects("app/.env.local", &found));
+        assert!(!rules.selects(".env.test", &found));
+        assert!(!rules.prunes("secrets", &found));
+        assert!(rules.selects("secrets/deep/a.key", &found));
+        // A folder that is ignored is not searched for files to keep.
+        assert!(!rules.selects("dist/.env", &found));
+        assert!(!rules.selects("a.key", &found));
+    }
+
+    #[test]
+    fn a_bad_gitignore_line_is_reported_and_the_rest_applies() {
+        let mut found = Ignores::default();
+        let errors = found.add("", "a{b\n*.log\n");
+        assert!(errors.len() == 1 && errors[0].starts_with("line 1:"), "{errors:?}");
+        assert!(!obeying(&[], &[]).selects("x.log", &found));
+        assert!(obeying(&[], &[]).selects("a{b", &found));
     }
 
     #[test]

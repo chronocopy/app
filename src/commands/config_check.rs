@@ -19,6 +19,9 @@ pub struct SourceSummary {
     pub path: String,
     pub include: Vec<String>,
     pub exclude: Vec<String>,
+    /// Whether `.gitignore` files inside the folder are obeyed.
+    pub gitignore: bool,
+    pub gitignore_keep: Vec<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -63,6 +66,8 @@ pub fn run(config: &Config, connect: bool, no_mount: bool, interrupt: &Interrupt
                 path: source.path.display().to_string(),
                 include: source.include.clone(),
                 exclude: source.exclude.clone(),
+                gitignore: source.gitignore.is_some(),
+                gitignore_keep: source.gitignore.clone().unwrap_or_default(),
             })
             .collect(),
         default_limit: config.large.default_limit,

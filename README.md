@@ -2,17 +2,23 @@
   <img src="assets/chronocopy-lockup-tile.svg" alt="chronocopy" width="398">
 </h1>
 
-chronocopy backs up folders from your Mac to a share on your NAS, and brings back any file as it was
-on an earlier day.
+chronocopy is a small command-line tool that backs up the folders you choose from your Mac to a share
+on your NAS, and later lets you bring back any file exactly as it was on an earlier day.
 
-- **Only differences are copied.** Unchanged files cost nothing, and identical files are stored once.
-- **Every version is kept**, until you decide how long is long enough.
-- **Restore by date or by version**, also files you have deleted.
+- **Only the differences are copied.** A file that has not changed since the last backup costs you
+  nothing, and files with identical content are stored on the NAS only once, however many copies you
+  have of them.
+- **Every version is kept for as long as you want it.** Nothing disappears from the history until you
+  decide how long is long enough and ask chronocopy to clean up the rest.
+- **You can restore by date or by version,** and this works just as well for files that you have since
+  deleted from your Mac.
 
-The files on the NAS stay plain files: no encryption, no private format for their content.
+The files on the NAS remain plain files. chronocopy does not encrypt them and does not wrap their
+content in a private format of its own, so you are never locked out of your own data.
 
-> **Early release (0.0.x).** Keep another copy of anything you cannot lose. Connecting to an SMB share
-> has not been tried against a real NAS yet.
+> **Please note that this is an early release (0.0.x).** Keep another copy of anything that you cannot
+> afford to lose, especially because connecting to an SMB share has not yet been tried against a real
+> NAS.
 
 - [Install](#install)
 - [Set up](#set-up)
@@ -26,10 +32,12 @@ The files on the NAS stay plain files: no encryption, no private format for thei
 
 ## Install
 
-chronocopy runs on macOS 11 or newer, on Apple Silicon and Intel.
+chronocopy runs on macOS 11 or newer, and it works on both Apple Silicon and Intel machines.
 
-**From a release:** download `chronocopy-<version>-macos-universal.tar.gz`
-and its `.sha256` file from [Releases](https://github.com/chronocopy/app/releases), then:
+**If you want to install a ready-made release,** download the
+`chronocopy-<version>-macos-universal.tar.gz` archive together with its `.sha256` file from the
+[Releases](https://github.com/chronocopy/app/releases) page, and then run the following commands in
+the folder where you saved them:
 
 ```bash
 shasum -a 256 -c chronocopy-*.tar.gz.sha256
@@ -38,17 +46,22 @@ xattr -d com.apple.quarantine chronocopy
 sudo mv chronocopy /usr/local/bin/
 ```
 
-The `xattr` step is needed once, because the program is not yet notarized by Apple.
+The `xattr` line is only needed once after downloading, and it is there because the program has not
+been notarized by Apple yet.
 
-**From the source code**, with [Rust](https://rustup.rs) installed:
+**If you would rather build it from the source code,** make sure that [Rust](https://rustup.rs) is
+installed and run this in the project folder:
 
 ```bash
 cargo install --locked --path .
 ```
 
-`chronocopy --version` shows which version you have.
+Either way, you can check which version you ended up with by running `chronocopy --version`.
 
 ## Set up
+
+Getting started takes three steps: you write a config file, you let chronocopy check it for you, and
+you create the repository that will hold your backups.
 
 ### 1. Write the config file
 
@@ -56,10 +69,12 @@ cargo install --locked --path .
 chronocopy config init
 ```
 
-writes a starter file to `~/.config/chronocopy/config.toml`, with this Mac's name as `host`. It never
-overwrites a file. Every setting is explained in [docs/config.md](docs/config.md).
+This command writes a starter file to `~/.config/chronocopy/config.toml` and fills in the name of your
+Mac as the `host`. It is safe to run, because it never overwrites a file that already exists. All the
+available settings are explained in [docs/config.md](docs/config.md).
 
-Open the file and set where the backup goes and which folders to back up, for example:
+Open the new file and tell chronocopy where the backup should go and which folders it should include.
+A typical configuration looks like this:
 
 ```toml
 repo = "/Volumes/backup/chronocopy"   # or use [smb], see below
@@ -80,15 +95,51 @@ path = "~/Documents"
 keep_days = 90
 ```
 
-- **`repo`** is where the backup lives. Its parent folder must already exist.
-- **`host`** is the name of this Mac in the backup. Set it: the name macOS reports can change with
-  the network, and a new name starts a new history.
-- **`[[source]]`** is one folder to back up. `name` must be unique.
+- **`repo`** is the place where the backup is stored. The folder that contains it must already exist
+  before you continue.
+- **`host`** is the name under which this Mac appears in the backup. It is worth setting it yourself,
+  because the name that macOS reports can change from one network to another, and chronocopy would
+  treat a new name as the start of a completely new history.
+- **`[[source]]`** describes one folder that you want to back up, and you can add as many of these
+  blocks as you like, as long as each one has its own unique `name`.
 
-Patterns work like in `.gitignore`: `node_modules` matches at any depth, `/build` only at the top of
-the source, `*` does not cross `/`. An exclude always wins over an include.
+The include and exclude patterns work much like the ones in a `.gitignore` file. A pattern such as
+`node_modules` matches at any depth, while `/build` matches only at the top of the source folder, and
+a `*` never crosses a `/`. When a file matches both an include and an exclude pattern, the exclude
+always wins.
+
+#### Skipping what git ignores
+
+A folder full of projects usually holds a lot of build output and downloaded dependencies, and each
+project already lists them in its own `.gitignore`. Instead of repeating all of that in your config,
+you can ask a source to obey those files:
+
+```toml
+[[source]]
+name = "dev"
+path = "~/Development"
+exclude = [".git"]
+gitignore = true
+gitignore_keep = [".env*", "*.local.toml"]
+```
+
+With `gitignore = true`, every `.gitignore` inside the source applies to its own folder and everything
+below it, in the same way as it does in git. The option is off unless you turn it on.
+
+Some ignored files, such as `.env` or your local settings, are not stored in git either, so a backup
+may well be the only other copy you have. List those in `gitignore_keep` and they are backed up even
+though they are ignored, while `exclude` still wins over this list. The patterns match folders as well
+as files, so `.env*` also keeps an ignored folder called `.env`. A file inside an ignored folder is
+only kept if the list names that folder, for example `secrets/`.
+
+Only the `.gitignore` files inside the source are read. chronocopy does not look at those in the
+folders above it, at `.git/info/exclude`, at your global ignore file or at git itself, so a file that
+you added to a repository with `git add --force` is skipped unless you keep it.
 
 ### 2. Check it
+
+Before going any further, ask chronocopy to read the file and tell you whether everything in it makes
+sense:
 
 ```bash
 chronocopy config check
@@ -96,27 +147,35 @@ chronocopy config check
 
 ### 3. Create the repository
 
+Once the check passes, create the repository. You only have to do this one time.
+
 ```bash
 chronocopy init
 ```
 
 ## Every day
 
+If you would like to know what the next backup is going to do before it does anything, run:
+
 ```bash
 chronocopy diff
 ```
 
-shows what would be copied and how many bytes. Nothing changes.
+It shows you which files would be copied and how many bytes that adds up to, without changing anything
+on your Mac or on the NAS. When you are ready to make the actual backup, run:
 
 ```bash
 chronocopy backup
 ```
 
-copies new and changed files and writes a **snapshot**: the list of everything as it is now. If nothing
-changed, no snapshot is written. Ctrl-C stops after the current file and writes no snapshot; a second
-Ctrl-C quits at once.
+This copies the new and changed files and then writes a **snapshot**, which is a list of everything in
+your folders as it looks at that moment. If nothing has changed since the last time, no snapshot is
+written. Should you need to stop a backup, press Ctrl-C once and chronocopy will finish the file it is
+working on and stop without writing a snapshot, or press it a second time if you want it to quit
+immediately.
 
-To watch a long run, add `--progress`. It also works on `restore` and `check`:
+A long run is easier to follow when you add the `--progress` option, which is also available for
+`restore` and `check`:
 
 ```bash
 chronocopy backup --progress
@@ -128,45 +187,54 @@ chronocopy backup --progress
  37%  214/1,032 files  380.0 MB/1.0 GB  62.0 MB/s  docs/raw.dng  copying 45%
 ```
 
-Each finished file gets a line with the total percentage. The last line redraws with the current file.
-Progress goes to stderr, so the report and `--json` are unchanged.
+You will see one line for every finished file along with the total percentage, while the last line
+keeps updating to show the file that is currently being processed. The progress information goes to
+stderr, which means that the final report and the `--json` output stay exactly as they would be without
+it.
+
+Finally, if you are curious about how much space your backup takes up, the following command compares
+the size of your folders with what is actually stored on the NAS:
 
 ```bash
 chronocopy status
 ```
 
-compares the size of your folders with what is on the NAS.
-
 ## Get files back
 
-`restore` always writes into the folder you name with `--to`, as `<folder>/<source>/<path>`. It never
-writes over your originals, and it skips files that already exist there unless you add `--overwrite`.
+The `restore` command always writes into a folder that you name with `--to`, and it arranges the files
+there as `<folder>/<source>/<path>`. Your original files are never written over, and if a file already
+exists in the target folder, chronocopy leaves it alone unless you add `--overwrite`.
 
-Files are chosen with `<source>/<pattern>`. A folder means everything in it. No pattern means
-everything. Put patterns in quotes.
+You choose the files you want with a `<source>/<pattern>` expression. Naming a folder gives you
+everything inside it, and leaving the pattern out altogether gives you everything there is. Remember to
+put patterns in quotes, so that your shell does not try to expand them itself.
 
-| You want | Command |
+| What you want to do | Command |
 | --- | --- |
-| See the snapshots | `chronocopy list` |
-| See the files on a day | `chronocopy ls --date 2026-12-01` |
-| See when a file changed | `chronocopy versions 'docs/budget.xlsx'` |
-| A folder as it was on a day | `chronocopy restore --date 2026-12-01 --to ~/Restore 'docs/reports'` |
-| All PDFs, newest backup | `chronocopy restore --date latest --to ~/Restore 'docs/**/*.pdf'` |
-| The version before the newest | `chronocopy restore --version '~1' --to ~/Restore 'docs/budget.xlsx'` |
-| See deleted files | `chronocopy ls --deleted` |
-| Get deleted files back | `chronocopy restore --deleted --to ~/Restore 'docs/old'` |
-| Everything | `chronocopy restore --date latest --to ~/Restore` |
+| See which snapshots you have | `chronocopy list` |
+| See which files existed on a given day | `chronocopy ls --date 2026-12-01` |
+| Find out when a particular file changed | `chronocopy versions 'docs/budget.xlsx'` |
+| Get a folder back as it was on a given day | `chronocopy restore --date 2026-12-01 --to ~/Restore 'docs/reports'` |
+| Get all your PDFs from the newest backup | `chronocopy restore --date latest --to ~/Restore 'docs/**/*.pdf'` |
+| Get the version before the newest one | `chronocopy restore --version '~1' --to ~/Restore 'docs/budget.xlsx'` |
+| See which files have been deleted | `chronocopy ls --deleted` |
+| Bring deleted files back | `chronocopy restore --deleted --to ~/Restore 'docs/old'` |
+| Restore absolutely everything | `chronocopy restore --date latest --to ~/Restore` |
 
-Add `--dry-run` to see the list and the total size first.
+If you are not sure how much a restore is going to bring back, add `--dry-run` first and chronocopy
+will show you the list of files and their total size without writing anything.
 
-A **date** can be `2026-12-20` (the last backup of that day), `2026-12-20T15:05`, a snapshot id from
-`list`, `latest`, or `~1` (one snapshot before the newest).
+A **date** can be written in several ways. You can give a day such as `2026-12-20`, which means the
+last backup made on that day, or a more precise moment such as `2026-12-20T15:05`. You can also use a
+snapshot id taken from the output of `list`, the word `latest`, or `~1`, which stands for the snapshot
+just before the newest one.
 
 ### Large files
 
-Files over 100 MB keep **one current copy and no history**, so they do not fill the NAS. Restoring an
-old date gives you the newest copy of such a file, and the output says so. You can change the limit,
-also per file type:
+To keep your NAS from filling up too quickly, files over 100 MB are stored as **a single current copy
+without any history**. This means that when you restore an earlier date, you receive the newest copy of
+such a file, and chronocopy tells you so in its output. You are free to change this limit, and you can
+also set a different one for each file type:
 
 ```toml
 [large_files]
@@ -178,33 +246,39 @@ dmg = "0"    # never keep history
 
 ## Free space
 
-A deleted file is never removed from the NAS by `backup`. Only these two commands delete anything.
+Deleting a file on your Mac never removes it from the NAS the next time you run `backup`. Only the two
+commands described here are able to delete anything, and both of them can show you their plan before
+they act.
 
-**`cleanup`** removes history older than the retention period:
+The **`cleanup`** command removes history that is older than your retention period:
 
 ```bash
 chronocopy cleanup --dry-run
 chronocopy cleanup
 ```
 
-`--keep-days 60` overrides `retention.keep_days`. Every date within the period stays restorable, and
-the newest snapshot is never removed. A deleted file is kept for the period, counted from the backup
-that noticed the deletion.
+You can use an option such as `--keep-days 60` to override the `retention.keep_days` setting for one
+run. Every date inside the retention period remains fully restorable, and the newest snapshot is never
+removed. A file that you have deleted is kept for the whole period as well, counted from the backup
+that first noticed that it was gone.
 
-**`purge`** removes chosen files from all history of this Mac, right away:
+The **`purge`** command is for the cases when you want particular files removed from the entire history
+of this Mac right away, for example a pile of log files that should never have been backed up:
 
 ```bash
 chronocopy purge 'dev/**/*.log' --dry-run
 chronocopy purge 'dev/**/*.log'
 ```
 
-It shows the list and asks you to type `purge`. If the files are still in your folders, exclude them
-in the config too, or the next backup copies them again.
+It shows you the list of affected files and asks you to type `purge` before it goes ahead. Bear in mind
+that if those files are still present in your folders, you also need to exclude them in the config
+file, otherwise the next backup will simply copy them again.
 
 ## Connecting to the NAS
 
-You can mount the share yourself and set `repo`. Or let chronocopy connect for each command and
-disconnect afterwards. Then remove `repo` and add:
+There are two ways to reach your NAS. The first is to mount the share yourself and point `repo` at it.
+The second is to let chronocopy connect whenever it runs a command and disconnect again when it is
+done. For the second approach, remove the `repo` line and add a section like this one:
 
 ```toml
 [smb]
@@ -215,74 +289,96 @@ password = "your-password"
 path = "chronocopy"   # folder inside the share
 ```
 
-The password is stored as plain text, so protect the file:
+Please be aware that the password is stored in this file as plain text, so you should make sure that
+nobody else on the machine can read it:
 
 ```bash
 chmod 600 ~/.config/chronocopy/config.toml
 ```
 
-Then try the connection:
+You can then try out the connection with:
 
 ```bash
 chronocopy config check --connect
 ```
 
-Before the first `init` this reports that there is no repository yet, which already proves that the
-connection works.
+If you have not run `init` yet, this command will report that there is no repository at that place,
+which is perfectly fine at this stage because it already proves that the connection itself works.
 
-The share is mounted below `~/.chronocopy/mnt`, so it does not show up in Finder. If it is already
-mounted, chronocopy uses that mount and leaves it mounted. `--no-mount` requires an existing mount.
+chronocopy mounts the share below `~/.chronocopy/mnt`, so you will not see it appear in Finder. If the
+share happens to be mounted already, chronocopy uses that existing mount and leaves it in place
+afterwards, and with the `--no-mount` option it insists on finding an existing mount instead of creating
+one.
 
-Several Macs can share one repository, each with its own `host`.
+You can also share one repository between several Macs, provided that each of them has its own `host`
+name in its config file.
 
 ## What is and is not backed up
 
-Backed up: the content, name, modification time and permissions of regular files, so scripts stay executable.
+For every regular file, chronocopy saves its content, name, modification time and permissions, which
+means that your scripts are still executable after you restore them. Your include and exclude patterns,
+and [`.gitignore` files](#skipping-what-git-ignores) where you ask for them, decide which files those
+are. A file that you stop backing up in this way is not treated as deleted, and it stays in the older
+snapshots.
 
-**Not** backed up:
+There are, however, a few things that are **not** backed up, and you should know about them before you
+rely on the tool:
 
-- File owner and group, the setuid, setgid and sticky bits, and the permissions of folders.
-- macOS extras: extended attributes, Finder tags, ACLs, resource forks.
-- Symbolic links, and empty folders.
-- Files whose names are not valid UTF-8 (you get a warning).
+- The owner and group of a file, the setuid, setgid and sticky bits, and the permissions of folders.
+- The extras that are specific to macOS, namely extended attributes, Finder tags, access control lists
+  and resource forks.
+- Symbolic links and empty folders.
+- Files whose names are not valid UTF-8, although you will receive a warning when chronocopy comes
+  across one of these.
 
-A source folder that is missing, unreadable or suddenly empty is **skipped with a warning**, and its
-last backup is kept. It is never treated as "everything was deleted".
+If a source folder is missing, cannot be read, or is suddenly empty, chronocopy **skips it with a
+warning** and keeps its last backup as it was. It never interprets such a situation as if you had
+deleted everything inside the folder.
 
-A file counts as unchanged when its size and modification time are unchanged. `backup --rehash` reads
-every file instead. `chronocopy check` reads the files on the NAS and reports damage;
-`check --quick` only checks that they exist with the right size.
+To decide whether a file has changed, chronocopy compares its size and modification time with those of
+the previous backup. If you would prefer it to read every file again, use `backup --rehash`. It is also
+a good idea to run `chronocopy check` from time to time, which reads the files stored on the NAS and
+reports any damage, or `check --quick` if you only want to confirm that they are all there and have the
+right size.
 
 ## Scripts and AI agents
 
-Add `--json` for one machine-readable document; see [docs/json.md](docs/json.md). Without a terminal,
-chronocopy never asks anything: `cleanup` and `purge` then need `--yes`.
+If you want to use chronocopy from a script, add the `--json` option to get a single machine-readable
+document as the result, in the format described in [docs/json.md](docs/json.md). When there is no
+terminal attached, chronocopy never stops to ask a question, so `cleanup` and `purge` need the `--yes`
+option in order to run. The exit code tells you how things went:
 
-| Exit code | Meaning |
+| Exit code | What it means |
 | --- | --- |
-| 0 | Success |
-| 1 | Error, nothing changed |
-| 2 | Finished with warnings |
-| 3 | `check` found missing or damaged data |
-| 4 | A confirmation was needed but not given |
+| 0 | Everything succeeded. |
+| 1 | Something went wrong and nothing was changed. |
+| 2 | The command finished, but there were warnings. |
+| 3 | `check` found data that is missing or damaged. |
+| 4 | A confirmation was needed, but it was not given. |
 
-`chronocopy llm-guide` prints the complete reference for an AI agent. The same text is in
-[llms-full.txt](llms-full.txt), with a short index in [llms.txt](llms.txt).
+AI agents can get the complete reference by running `chronocopy llm-guide`. The same text is also
+available in the [llms-full.txt](llms-full.txt) file, and there is a shorter index in
+[llms.txt](llms.txt).
 
 ## When something goes wrong
 
-| Message | What to do |
-| --- | --- |
-| `no repository at …` | The share is not mounted, or you have not run `chronocopy init`. |
-| `share smb://… not reachable` | Check that the NAS is on, and the `[smb]` values. |
-| `the repository is locked by …` | Another run is working. If it crashed, add `--break-lock`. |
-| `others can read the password` | `chmod 600` the config file. |
-| `… is newer than the last snapshot` | A backup was interrupted. Run `chronocopy backup` again. |
-| `source … skipped` | The folder is missing or unreadable. Terminal may need access to it under System Settings → Privacy & Security. |
-| `DAMAGED` or `MISSING` from `check` | Those stored files are bad. `backup` does not repair them by itself: delete the damaged file on the NAS, then run `chronocopy backup --rehash`. |
+The table below lists the messages that you are most likely to run into, together with what you can do
+about each of them.
 
-`chronocopy help <command>` explains every option. All commands: [docs/commands.md](docs/commands.md).
+| Message | What you can do about it |
+| --- | --- |
+| `no repository at …` | Either the share is not mounted, or you have not run `chronocopy init` yet. |
+| `share smb://… not reachable` | Check that your NAS is switched on and that the values in the `[smb]` section are correct. |
+| `the repository is locked by …` | Another run is currently working with the repository. If that run has crashed, you can add `--break-lock`. |
+| `others can read the password` | Restrict access to the config file with `chmod 600`. |
+| `… is newer than the last snapshot` | A backup was interrupted before it could finish, so simply run `chronocopy backup` again. |
+| `source … skipped` | The folder is missing or cannot be read. You may need to give your terminal access to it under System Settings → Privacy & Security. |
+| `DAMAGED` or `MISSING` from `check` | The stored files in question are no longer good, and `backup` will not repair them on its own. Delete the damaged file on the NAS and then run `chronocopy backup --rehash`. |
+
+For an explanation of every option that a command accepts, run `chronocopy help <command>`. You can
+also read about all the commands in [docs/commands.md](docs/commands.md).
 
 ## Developing
 
-See [DEVELOPMENT.md](DEVELOPMENT.md). MIT licence.
+If you would like to work on chronocopy itself, [DEVELOPMENT.md](DEVELOPMENT.md) will guide you
+through it. The project is released under the MIT licence.

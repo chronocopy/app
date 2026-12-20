@@ -1,8 +1,13 @@
 # Recipes
 
-Quote patterns, so the shell does not expand them. A pattern is `<source>/<glob>`.
+This page collects the tasks that people most often want to carry out with chronocopy. Files are
+selected with a `<source>/<glob>` pattern, and you should always put these patterns in quotes so that
+your shell does not expand them before chronocopy gets to see them.
 
 ## Get back the previous version of a file
+
+Start by looking at the versions that exist for the file, and then restore the one just before the
+newest into a folder of your choice.
 
 ```bash
 chronocopy versions 'dev/project/src/main.rs'
@@ -11,17 +16,26 @@ chronocopy restore --version '~1' --to ~/Restore 'dev/project/src/main.rs'
 
 ## Restore a folder as it was on a date
 
+When you remember that everything in a folder was still fine on a particular day, you can ask for it
+exactly as it looked back then.
+
 ```bash
 chronocopy restore --date 2026-12-01 --to ~/Restore 'docs/reports'
 ```
 
 ## Restore every PDF
 
+Patterns can reach through all the subfolders of a source, which makes it easy to collect every file of
+one type from the newest backup.
+
 ```bash
 chronocopy restore --date latest --to ~/Restore 'docs/**/*.pdf'
 ```
 
 ## Get back deleted files
+
+The first command shows you which files have been deleted since they were backed up, and the second one
+brings back the one that you are looking for.
 
 ```bash
 chronocopy ls --deleted
@@ -30,7 +44,8 @@ chronocopy restore --deleted --to ~/Restore 'docs/old-notes.md'
 
 ## Restore a whole Mac
 
-Put the same `host` in the new Mac's config, then:
+If you are moving to a new machine, first make sure that the config file on the new Mac uses the same
+`host` name as the old one did, and then restore everything from the latest backup.
 
 ```bash
 chronocopy restore --date latest --to ~/Restore
@@ -38,17 +53,25 @@ chronocopy restore --date latest --to ~/Restore
 
 ## See what changed since the last backup
 
+This shows what the next backup would copy, without actually copying anything.
+
 ```bash
 chronocopy diff
 ```
 
 ## Find when a file changed
 
+You do not need to know exactly where a file is in order to look up its history, because a pattern will
+find it in any source and any folder.
+
 ```bash
 chronocopy versions '*/**/budget.xlsx'
 ```
 
 ## Free space on the NAS
+
+Check how much space the backup is using, then preview what a cleanup with a shorter retention period
+would remove, and run it for real once you are happy with the list.
 
 ```bash
 chronocopy status
@@ -58,12 +81,18 @@ chronocopy cleanup --keep-days 60
 
 ## Remove something from all history
 
+Sometimes a file should never have been backed up in the first place. The `purge` command removes it
+from every snapshot, and it is a good habit to do a dry run before the real one.
+
 ```bash
 chronocopy purge 'dev/**/*.log' --dry-run
 chronocopy purge 'dev/**/*.log'
 ```
 
 ## Check that the backup is healthy
+
+The quick check only confirms that the stored files exist and have the right size, while the full check
+reads their content as well, so it takes considerably longer.
 
 ```bash
 chronocopy check --quick

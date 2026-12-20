@@ -226,6 +226,55 @@ fn excluding_a_file_is_not_deleting_it() {
 }
 
 #[test]
+fn gitignore_files_are_obeyed_and_newly_ignored_files_are_not_deletions() {
+    let env = Env::new();
+    // The `dev` source comes last in the test config, so these lines belong to it.
+    env.configure("gitignore = true\ngitignore_keep = [\".env\"]\n");
+    env.write("dev/one/.gitignore", "target/\n.env\n*.log\n");
+    env.write("dev/one/main.rs", "fn main() {}");
+    env.write("dev/one/.env", "SECRET=1");
+    env.write("dev/one/debug.log", "noise");
+    env.write("dev/one/target/debug/app", "binary");
+    env.write("dev/two/.gitignore", "/dist\n");
+    env.write("dev/two/dist/bundle.js", "built");
+    env.write("dev/two/src/dist/kept.js", "source");
+    env.write("dev/two/later.txt", "soon ignored");
+    env.write("dev/two/out/a.txt", "folder soon ignored");
+    // `docs` did not ask for it.
+    env.write("docs/.gitignore", "*.txt\n");
+    env.write("docs/notes.txt", "notes");
+
+    env.run(&["backup"]).exits(0);
+    env.run(&["restore", "--date", "latest", "--to", &env.to("first")]).exits(0);
+    for present in ["dev/one/.gitignore", "dev/one/main.rs", "dev/one/.env", "dev/two/src/dist/kept.js"] {
+        assert!(env.exists(&format!("first/{present}")), "{present}");
+    }
+    assert!(env.exists("first/docs/notes.txt"));
+    for absent in ["dev/one/debug.log", "dev/one/target", "dev/two/dist"] {
+        assert!(!env.exists(&format!("first/{absent}")), "{absent}");
+    }
+
+    env.write("dev/two/.gitignore", "/dist\nlater.txt\nout/\n");
+    let backup = env.run(&["--json", "backup"]).exits(0).json();
+    let dev = &backup["sources"][0];
+    let paths = |list: &str| -> Vec<&str> {
+        dev[list].as_array().unwrap().iter().map(|file| file["path"].as_str().unwrap()).collect()
+    };
+    assert_eq!(paths("no_longer_backed_up"), ["two/later.txt", "two/out/a.txt"]);
+    assert!(paths("deleted").is_empty());
+    assert!(!env.run(&["ls", "--deleted"]).exits(0).out.contains("later.txt"));
+
+    let purge = env.run(&["--json", "purge", "--dry-run", "dev/two/later.txt", "dev/two/out"]).exits(0).json();
+    assert_eq!(purge["files"].as_array().unwrap().len(), 2);
+    assert!(purge["warnings"].as_array().unwrap().is_empty(), "{purge}");
+    let purge = env.run(&["--json", "purge", "--dry-run", "dev/one/.env"]).exits(2).json();
+    assert!(purge["warnings"][0].as_str().unwrap().contains("copy again"));
+
+    let check = env.run(&["config", "check"]).exits(0).out;
+    assert!(check.contains("gitignore obeyed") && check.contains("keep      .env"), "{check}");
+}
+
+#[test]
 fn purge_needs_confirmation_and_spares_other_hosts() {
     let env = Env::new();
     env.write("docs/secret.txt", "shared secret");

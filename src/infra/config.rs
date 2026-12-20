@@ -93,6 +93,12 @@ pub struct SourceFile {
     /// Never backed up; wins over `include`.
     #[serde(default)]
     pub exclude: Vec<String>,
+    /// Also skip what the `.gitignore` files inside the folder ignore (default: false).
+    #[serde(default)]
+    pub gitignore: bool,
+    /// Backed up even when a `.gitignore` ignores it; `exclude` still wins. Needs `gitignore = true`.
+    #[serde(default)]
+    pub gitignore_keep: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -173,6 +179,8 @@ pub struct Source {
     pub include: Vec<String>,
     /// Global excludes first.
     pub exclude: Vec<String>,
+    /// The keep list, if the source obeys `.gitignore` files.
+    pub gitignore: Option<Vec<String>>,
     pub rules: Rules,
 }
 
@@ -263,8 +271,14 @@ impl Config {
                 let name = SourceName::parse(&source.name)?;
                 ensure!(names.insert(name.clone()), "two sources are named {name}");
                 let exclude: Vec<String> = file.exclude.iter().cloned().chain(source.exclude).collect();
-                let rules = Rules::new(&source.include, &exclude)?;
-                Ok(Source { path: expand(&source.path)?, name, include: source.include, exclude, rules })
+                ensure!(
+                    source.gitignore || source.gitignore_keep.is_empty(),
+                    "source {name}: `gitignore_keep` needs `gitignore = true`"
+                );
+                let gitignore = source.gitignore.then_some(source.gitignore_keep);
+                let rules = Rules::new(&source.include, &exclude, gitignore.as_deref())?;
+                let path = expand(&source.path)?;
+                Ok(Source { path, name, include: source.include, exclude, gitignore, rules })
             })
             .collect::<Result<Vec<_>>>()?;
 
@@ -388,5 +402,7 @@ mod tests {
         assert!(load(&format!("repo = \"/r\"\nexcludes = []\n{source}")).is_err(), "typo");
         assert!(load(&format!("repo = \"/tmp/a/repo\"\n{source}")).is_err(), "repo inside source");
         assert!(load(&format!("repo = \"/r\"\n{source}")).is_ok());
+        assert!(load(&format!("repo = \"/r\"\n{source}gitignore_keep = [\".env\"]\n")).is_err(), "keep alone");
+        assert!(load(&format!("repo = \"/r\"\n{source}gitignore = true\ngitignore_keep = [\".env\"]\n")).is_ok());
     }
 }

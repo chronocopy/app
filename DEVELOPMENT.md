@@ -1,142 +1,162 @@
-# How to work on chronocopy (explained very simply)
+# How to work on chronocopy
+
+This guide walks you through setting up your machine, trying out changes safely and publishing a new
+version. It is written so that you can follow it even if you have never worked on a Rust project
+before.
 
 ## What are we building?
 
-A **copy machine with a memory**. It copies your folders to another box (the NAS). Tomorrow it copies
-only what is new. And it remembers how everything looked yesterday, so you can ask for it back.
+You can think of chronocopy as a copy machine that has a memory. It copies your folders to another box,
+which is your NAS, and when you run it again the next day it copies only the things that are new. It
+also remembers how everything looked on earlier days, so that you can ask for any of it back.
 
 ## The tools
 
-| Tool | What it is, in small words |
+| Tool | What it does for you |
 | --- | --- |
-| **Terminal** | A window where you type what the computer should do. |
-| **Rust** | The language the program is written in. |
-| **cargo** | Rust's helper. It builds, tests and runs the program. |
-| **Git** | A diary of every change to the code. |
+| **Terminal** | This is the window where you type the things that you want your computer to do. |
+| **Rust** | This is the programming language that chronocopy is written in. |
+| **cargo** | This is the companion tool of Rust, which builds, tests and runs the program for you. |
+| **Git** | This keeps a diary of every change that is made to the code. |
 
-## Get ready (only once)
+## Get ready
 
-**1.** Open Terminal.
+You only have to go through these steps once, when you set up your machine for the first time.
 
-**2.** Install the tools. You need [Homebrew](https://brew.sh) first.
+**1.** Open the Terminal application.
+
+**2.** Install the tools. This needs [Homebrew](https://brew.sh), so install that first if you do not
+have it yet.
 
 ```bash
 brew install rustup
 ```
 
-**3.** Tell Terminal where the tools are. Then close the window and open a new one.
+**3.** Tell your Terminal where it can find the newly installed tools, and then close the window and
+open a new one so that the change takes effect.
 
 ```bash
 echo 'export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"' >> ~/.zshrc
 ```
 
-**4.** Get the newest Rust.
+**4.** Download the newest stable version of Rust.
 
 ```bash
 rustup default stable
 ```
 
-**5.** Go into the folder with the code. Every command below is typed there.
+**5.** Finally, go into the folder that contains the code, because all the commands in the rest of this
+guide are meant to be typed there.
 
-## The three magic words
+## The three commands you will use all the time
 
-**Build it** (turn the code into a program):
+When you want to **build** the project, which means turning the code into a program that your computer
+can run, type:
 
 ```bash
 cargo build
 ```
 
-**Run it** (everything after `--` goes to chronocopy):
+When you want to **run** it, type the command below. Everything that comes after the `--` is handed over
+to chronocopy itself, so you can put any of its options there.
 
 ```bash
 cargo run -- --help
 ```
 
-**Test it** (let the computer check that nothing broke):
+When you want to **test** it and let the computer check that you have not broken anything, type:
 
 ```bash
 cargo test
 ```
 
-Green `ok` is good. Red `FAILED` means something broke. Read the lines above it: they say what was
-expected and what really happened.
+A green `ok` in the output means that all is well. A red `FAILED` means that something is broken, and in
+that case you should read the lines just above it, because they explain what the test expected to happen
+and what happened instead.
 
 ## Play safely
 
-Never try new code on your real backup. If you leave out `--config`, chronocopy uses your real one!
+You should never try out new code on your real backup. Be especially careful with the `--config` option,
+because if you leave it out, chronocopy will happily use your real configuration.
 
-**1.** Make a toy world. It lives in the folder `target/dev/`: a toy folder to back up, a toy NAS and a
-toy config.
+The easiest way to experiment is to create a toy world. The script below sets one up in the `target/dev/`
+folder, with a pretend folder to back up, a pretend NAS and a config file that connects the two.
 
 ```bash
 scripts/dev-sandbox.sh
 ```
 
-**2.** Back up the toy folder.
+After that, you can back up the toy folder as often as you like:
 
 ```bash
 cargo run -- --config target/dev/config.toml backup
 ```
 
-Change anything in `target/dev/docs/` and back up again. To start over, delete `target/dev/`.
+Try changing something in `target/dev/docs/` and backing up again to see what happens. Whenever you want
+to start over from a clean state, just delete the whole `target/dev/` folder.
 
-**With your own folders.** Make your private config. Git ignores it, so it never leaves your Mac.
+If you would like to try your changes with your own folders, you can create a private config file
+instead. Git is set up to ignore this file, so it stays on your Mac and is never committed.
 
 ```bash
 cargo run -- --config config.local.toml config init
 ```
 
-Open it, and set `repo` (where the copy goes) and the `[[source]]` folders. Then take the guided tour.
-It asks before it copies anything.
+Open the new file, set `repo` to the place where the copy should go and list your folders in the
+`[[source]]` sections. Then you can take the guided tour, which asks for your permission before it
+copies anything.
 
 ```bash
 scripts/try.sh
 ```
 
-Any command can follow, for example `scripts/try.sh backup --progress`.
+The script also accepts any chronocopy command, so you can run something like
+`scripts/try.sh backup --progress` through it.
 
-## Dev mode (it runs again by itself)
+## Dev mode, where everything runs again by itself
 
-Like `npm run dev`: you save a file, and the computer does the rest. The helper is called **bacon**.
-
-**1.** Install it (only once).
+If you have used `npm run dev` before, this will feel familiar: you save a file and the computer takes
+care of the rest. The tool that does this for us is called **bacon**, and you only need to install it
+once.
 
 ```bash
 brew install bacon
 ```
 
-**2.** Start it.
+To start it, run:
 
 ```bash
 bacon dev
 ```
 
-Every time you save the code, it builds again and shows what a backup of the toy folder would copy.
-Press `q` to stop.
+From now on, every time you save the code, bacon builds it again and shows you what a backup of the toy
+folder would copy. When you have had enough, press `q` to stop it. There are a few other modes that you
+might find useful as well:
 
-| Type | It does this on every save |
+| What you type | What happens every time you save |
 | --- | --- |
-| `bacon dev` | Build, then run `diff` on the toy world |
-| `bacon` | Only check that the code makes sense (fastest) |
-| `bacon test` | Run the tests |
-| `bacon clippy` | Run the grumpy checker |
+| `bacon dev` | The program is built and then `diff` is run on the toy world. |
+| `bacon` | The code is only checked to see that it makes sense, which is the fastest option. |
+| `bacon test` | All the tests are run. |
+| `bacon clippy` | Clippy, the rather picky code reviewer of Rust, looks over your work. |
 
-## Make a program you can copy
+## Make a program that you can copy
 
-**For your own Mac.** This puts the `chronocopy` command on it:
+If you simply want to have the `chronocopy` command available on your own Mac, install it like this:
 
 ```bash
 cargo install --locked --path .
 ```
 
-**For any Mac**, old Intel ones too. The result is one file, `target/universal/chronocopy`:
+If you need a program that runs on any Mac, including the older Intel machines, use the script below.
+It produces a single file at `target/universal/chronocopy`.
 
 ```bash
 scripts/build-universal.sh
 ```
 
-Copy that file to the other Mac. If it came by web browser or AirDrop, the Mac will not trust it.
-Say once, in the folder where the file is:
+You can copy that file to the other Mac. If it arrives there through a web browser or AirDrop, macOS
+will not trust it at first, so run the following command once in the folder where you put the file:
 
 ```bash
 xattr -d com.apple.quarantine chronocopy
@@ -144,7 +164,8 @@ xattr -d com.apple.quarantine chronocopy
 
 ## Where does the code live?
 
-Think of four boxes, stacked. **A box may only ask the boxes below it for help.**
+It helps to picture the code as four boxes stacked on top of each other, with one important rule: a box
+is only allowed to ask the boxes below it for help, never the ones above.
 
 ```text
   +-----------------------------------------------+
@@ -162,100 +183,106 @@ Think of four boxes, stacked. **A box may only ask the boxes below it for help.*
   +-----------------------------------------------+
 ```
 
-All of them are inside `src/`.
+All four of these folders are found inside `src/`. When you are looking for the right place to make a
+change, this table should point you in the right direction:
 
-| I want to change... | Open... |
+| If you want to change... | then you should open... |
 | --- | --- |
-| A word the program prints | `src/cli/render.rs` |
-| An option you can type | `src/cli/args.rs` |
-| The progress lines | `src/cli/progress.rs` |
-| What one command does | `src/commands/<name>.rs` |
+| Some wording that the program prints | `src/cli/render.rs` |
+| An option that can be typed on the command line | `src/cli/args.rs` |
+| The way the progress lines look | `src/cli/progress.rs` |
+| What one particular command does | `src/commands/<name>.rs` |
 | What counts as new, changed or deleted | `src/domain/plan.rs` |
-| How patterns like `*.log` work | `src/domain/pattern.rs` |
-| How long history is kept | `src/domain/retention.rs` |
-| Writing to or reading from the NAS | `src/infra/repo/` |
-| The config file | `src/infra/config.rs` |
-| Connecting to the NAS | `src/infra/mount.rs` |
+| How patterns such as `*.log` are matched | `src/domain/pattern.rs` |
+| How long the history is kept | `src/domain/retention.rs` |
+| How data is written to or read from the NAS | `src/infra/repo/` |
+| How the config file is handled | `src/infra/config.rs` |
+| How the connection to the NAS is made | `src/infra/mount.rs` |
 
 ## How to add a new command
 
-Say you want `chronocopy hello`.
+Let us say that you want to add a `chronocopy hello` command. These are the steps that you would follow.
 
-1. **Write what it may be typed like:** add `Hello` to `Command` in `src/cli/args.rs`. The `///` line
-   above it becomes its help text.
-2. **Do the job:** make `src/commands/hello.rs`. It returns a "report": a little box with the answer.
-   Add it to `src/commands/mod.rs`.
-3. **Say the answer:** tell `src/cli/render.rs` how the report looks as text.
-4. **Connect the wires:** add `Command::Hello` in `src/cli/mod.rs`.
-5. **Add it to the manual of the machine:** add the report to `documents()` in `src/cli/docs.rs`.
-6. **Test it:** add a test in `tests/e2e.rs`.
-7. **Tell people:** add a line to `CHANGELOG.md` under `Unreleased`.
+1. First, describe how the command is typed by adding `Hello` to `Command` in `src/cli/args.rs`. The
+   `///` comment that you write above it becomes the help text that users will see.
+2. Next, create `src/commands/hello.rs`, which does the actual work and returns a report, meaning a
+   small structure that holds the answer. Remember to list the new module in `src/commands/mod.rs`.
+3. Then teach `src/cli/render.rs` how that report should look when it is printed as text.
+4. Connect the pieces together by handling `Command::Hello` in `src/cli/mod.rs`.
+5. So that the generated manuals know about it too, add your report to `documents()` in
+   `src/cli/docs.rs`.
+6. Write a test for the new command in `tests/e2e.rs`.
+7. Last of all, let people know about it by adding a line to `CHANGELOG.md` under `Unreleased`.
 
-## Before you say "done"
+## Before you say that you are done
 
-Run these four, one by one.
+There are four things to run, one after the other, before you consider a change to be finished.
 
-**1.** Make the code neat.
+**1.** Let the formatter tidy up your code.
 
 ```bash
 cargo fmt
 ```
 
-**2.** Ask the grumpy checker for complaints. There must be none.
+**2.** Ask Clippy whether it has any complaints. The goal is to have none at all.
 
 ```bash
 cargo clippy --all-targets -- -D warnings
 ```
 
-**3.** If you changed a command or an option, write the manuals again. The computer does it for you.
+**3.** If you have changed a command or an option, regenerate the manuals. You do not need to edit them
+by hand, because the computer writes them for you.
 
 ```bash
 UPDATE_DOCS=1 cargo test --test docs
 ```
 
-**4.** Test everything.
+**4.** Run all the tests.
 
 ```bash
 cargo test
 ```
 
-## When something is red
+## When something turns red
 
-| It says... | It means... | Do this |
+| What you see | What it means | What you should do |
 | --- | --- | --- |
-| `command not found: cargo` | Terminal does not know where cargo is. | Do "Get ready" step 3, open a new window. |
-| `error[E...]` | The code does not make sense to Rust. | Read the first error only. Fix it. Build again. |
-| `... is out of date` | The manuals do not match the program. | Run the `UPDATE_DOCS=1` command above. |
-| `CHANGELOG.md lacks ...` | You raised the version but wrote no notes. | Add the section to `CHANGELOG.md`. |
-| `panicked at tests/...` | A test found a bug. | Read what it expected, then what it got. |
+| `command not found: cargo` | Your Terminal does not know where to find cargo. | Repeat step 3 of the "Get ready" section and then open a new window. |
+| `error[E...]` | Rust cannot make sense of some part of the code. | Read only the first error, fix it and build again. |
+| `... is out of date` | The manuals no longer match the program. | Run the `UPDATE_DOCS=1` command shown above. |
+| `CHANGELOG.md lacks ...` | The version number was raised, but no notes were written for it. | Add the missing section to `CHANGELOG.md`. |
+| `panicked at tests/...` | One of the tests has found a bug. | Compare what the test expected with what it actually received. |
 
-## Rules that must never break
+## Rules that must never be broken
 
-1. Only `cleanup` and `purge` may delete anything on the NAS.
-2. `restore` never writes over your original files.
-3. If a backup stops halfway, it must not pretend it finished.
-4. A folder that disappeared is not the same as "everything was deleted".
-5. The NAS password is never printed.
+1. Nothing on the NAS may be deleted by anything other than the `cleanup` and `purge` commands.
+2. The `restore` command must never write over your original files.
+3. A backup that stops halfway through must not pretend that it finished successfully.
+4. A folder that has disappeared is not the same thing as a folder in which everything was deleted.
+5. The password of the NAS must never be printed anywhere.
 
-The design is described in [docs/spec.md](docs/spec.md). If you want the program to behave
-differently, **change the spec first**, then the code.
+The overall design is described in [docs/spec.md](docs/spec.md). If you would like the program to behave
+differently from what is written there, please **change the specification first** and only then change
+the code.
 
 ## How to publish a new version
 
-A version number looks like `1.2.3`: big change, new feature, small fix.
+A version number such as `1.2.3` consists of three parts, which stand for big changes, new features and
+small fixes, in that order.
 
-**1.** In `Cargo.toml`, change the `version` line, for example to `0.0.2`.
+**1.** Open `Cargo.toml` and change the `version` line, for example to `0.0.2`.
 
-**2.** In `CHANGELOG.md`, add the line `## [0.0.2] - 2027-01-31` (with today's date) right below
-`## [Unreleased]`. What was "unreleased" now belongs to the new version.
+**2.** Open `CHANGELOG.md` and add a heading such as `## [0.0.2] - 2027-01-31`, using the date of the
+day, right below `## [Unreleased]`. Everything that was listed as unreleased now belongs to the new
+version.
 
-**3.** Build once, so `Cargo.lock` learns the new number.
+**3.** Build the project once, so that `Cargo.lock` picks up the new number.
 
 ```bash
 cargo build
 ```
 
-**4.** Test, and read the notes that will be published.
+**4.** Run the tests, and then read through the release notes that are going to be published.
 
 ```bash
 cargo test
@@ -265,11 +292,12 @@ cargo test
 scripts/release-notes.sh 0.0.2
 ```
 
-**5.** Commit and push to `main`.
+**5.** Commit your changes and push them to the `main` branch.
 
-That is all. A robot on GitHub (`.github/workflows/release.yml`) sees the new number, tests
-everything, builds one program for both kinds of Mac, and puts it on the Releases page. If the number
-did not change, nothing is published.
+That is everything you have to do yourself. An automated workflow on GitHub, defined in
+`.github/workflows/release.yml`, notices the new version number, runs all the tests, builds one program
+that works on both kinds of Mac and publishes it on the Releases page. If the version number has not
+changed, nothing gets published.
 
-If the robot fails, fix the cause and push. If nothing started at all, open the repository on GitHub,
-then **Actions**, **Release**, **Run workflow**.
+Should the workflow fail, fix whatever caused the problem and push again. If it did not start at all,
+open the repository on GitHub, go to **Actions**, choose **Release** and press **Run workflow**.

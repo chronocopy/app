@@ -9,6 +9,8 @@ exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 name = "dev"
 path = "~/Development"
 exclude = ["**/node_modules/**", "**/target/**", "**/.venv/**"]
+# gitignore = true              # also skip what the .gitignore files inside ignore
+# gitignore_keep = [".env*"]    # but back these up even so
 
 [[source]]
 name = "docs"

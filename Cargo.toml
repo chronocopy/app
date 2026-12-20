@@ -1,6 +1,6 @@
 [package]
 name = "chronocopy"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
 license = "MIT"
 description = "Back up folders to a NAS share with dated snapshots, and restore any file as it was"
@@ -13,6 +13,7 @@ chrono = { version = "0.4.46", features = ["serde"] }
 clap = { version = "4.6.10", features = ["derive"] }
 ctrlc = { version = "3.5.4", features = ["termination"] }
 globset = "0.4.22"
+ignore = "0.4.35"
 libc = "0.2.192"
 schemars = { version = "1.2.3", features = ["chrono04"] }
 serde = { version = "1.0.230", features = ["derive"] }

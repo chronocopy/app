@@ -21,6 +21,8 @@
 
 # Commands
 
+This page lists every command that chronocopy offers, together with the same help text that you get in the terminal when you run `chronocopy help <command>`.
+
 ## `chronocopy`
 
 ```text
@@ -526,7 +528,7 @@ Options:
 
 # Config file
 
-Default place: `~/.config/chronocopy/config.toml`. Set `repo` or `[smb]`, not both. Patterns are gitignore-style: without `/` they match at any depth, a leading `/` anchors them to the source, `*` does not cross `/`, and excludes win.
+chronocopy looks for its config file at `~/.config/chronocopy/config.toml` unless you point it somewhere else. In that file you should set either `repo` or an `[smb]` section, but never both of them. The patterns follow the style of `.gitignore`, so a pattern without a `/` matches at any depth, a leading `/` anchors it to the top of the source folder, a `*` never crosses a `/`, and whenever an include and an exclude both match, the exclude wins. A source with `gitignore = true` also skips what the `.gitignore` files inside it ignore, except for what its `gitignore_keep` patterns name.
 
 ## Example
 
@@ -542,6 +544,8 @@ exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 name = "dev"
 path = "~/Development"
 exclude = ["**/node_modules/**", "**/target/**", "**/.venv/**"]
+# gitignore = true              # also skip what the .gitignore files inside ignore
+# gitignore_keep = [".env*"]    # but back these up even so
 
 [[source]]
 name = "docs"
@@ -727,6 +731,19 @@ keep_days = 90            # default for `cleanup`
             "type": "string"
           }
         },
+        "gitignore": {
+          "description": "Also skip what the `.gitignore` files inside the folder ignore (default: false).",
+          "type": "boolean",
+          "default": false
+        },
+        "gitignore_keep": {
+          "description": "Backed up even when a `.gitignore` ignores it; `exclude` still wins. Needs `gitignore = true`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "include": {
           "description": "Only these are backed up (default: everything).",
           "type": "array",
@@ -756,9 +773,9 @@ keep_days = 90            # default for `cleanup`
 
 # JSON output
 
-With `--json` each command prints one document on stdout; warnings and progress go to stderr. Each document has a `schema` field. Fields are only added within a version. Sizes are bytes, times are ISO 8601 with the offset.
+When you add `--json` to a command, it prints a single document on stdout, while warnings and progress information go to stderr. Every document carries a `schema` field that tells you what kind of document it is, and within one schema version fields are only ever added. Sizes are given in bytes, and times are written in ISO 8601 format including the offset.
 
-`diff` prints the backup document with the schema `chronocopy.diff/1`. An error is `{"schema": "chronocopy.error/1", "code", "message", "hint"}`.
+The `diff` command prints the same document as `backup` does, but with the schema `chronocopy.diff/1`. When something goes wrong, you receive an error document of the form `{"schema": "chronocopy.error/1", "code", "message", "hint"}`.
 
 ## `chronocopy.backup/1`
 
@@ -1990,6 +2007,16 @@ With `--json` each command prints one document on stdout; warnings and progress 
             "type": "string"
           }
         },
+        "gitignore": {
+          "description": "Whether `.gitignore` files inside the folder are obeyed.",
+          "type": "boolean"
+        },
+        "gitignore_keep": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "include": {
           "type": "array",
           "items": {
@@ -2007,7 +2034,9 @@ With `--json` each command prints one document on stdout; warnings and progress 
         "name",
         "path",
         "include",
-        "exclude"
+        "exclude",
+        "gitignore",
+        "gitignore_keep"
       ]
     }
   }
@@ -2043,9 +2072,14 @@ With `--json` each command prints one document on stdout; warnings and progress 
 
 # Recipes
 
-Quote patterns, so the shell does not expand them. A pattern is `<source>/<glob>`.
+This page collects the tasks that people most often want to carry out with chronocopy. Files are
+selected with a `<source>/<glob>` pattern, and you should always put these patterns in quotes so that
+your shell does not expand them before chronocopy gets to see them.
 
 ## Get back the previous version of a file
+
+Start by looking at the versions that exist for the file, and then restore the one just before the
+newest into a folder of your choice.
 
 ```bash
 chronocopy versions 'dev/project/src/main.rs'
@@ -2054,17 +2088,26 @@ chronocopy restore --version '~1' --to ~/Restore 'dev/project/src/main.rs'
 
 ## Restore a folder as it was on a date
 
+When you remember that everything in a folder was still fine on a particular day, you can ask for it
+exactly as it looked back then.
+
 ```bash
 chronocopy restore --date 2026-12-01 --to ~/Restore 'docs/reports'
 ```
 
 ## Restore every PDF
 
+Patterns can reach through all the subfolders of a source, which makes it easy to collect every file of
+one type from the newest backup.
+
 ```bash
 chronocopy restore --date latest --to ~/Restore 'docs/**/*.pdf'
 ```
 
 ## Get back deleted files
+
+The first command shows you which files have been deleted since they were backed up, and the second one
+brings back the one that you are looking for.
 
 ```bash
 chronocopy ls --deleted
@@ -2073,7 +2116,8 @@ chronocopy restore --deleted --to ~/Restore 'docs/old-notes.md'
 
 ## Restore a whole Mac
 
-Put the same `host` in the new Mac's config, then:
+If you are moving to a new machine, first make sure that the config file on the new Mac uses the same
+`host` name as the old one did, and then restore everything from the latest backup.
 
 ```bash
 chronocopy restore --date latest --to ~/Restore
@@ -2081,17 +2125,25 @@ chronocopy restore --date latest --to ~/Restore
 
 ## See what changed since the last backup
 
+This shows what the next backup would copy, without actually copying anything.
+
 ```bash
 chronocopy diff
 ```
 
 ## Find when a file changed
 
+You do not need to know exactly where a file is in order to look up its history, because a pattern will
+find it in any source and any folder.
+
 ```bash
 chronocopy versions '*/**/budget.xlsx'
 ```
 
 ## Free space on the NAS
+
+Check how much space the backup is using, then preview what a cleanup with a shorter retention period
+would remove, and run it for real once you are happy with the list.
 
 ```bash
 chronocopy status
@@ -2101,12 +2153,18 @@ chronocopy cleanup --keep-days 60
 
 ## Remove something from all history
 
+Sometimes a file should never have been backed up in the first place. The `purge` command removes it
+from every snapshot, and it is a good habit to do a dry run before the real one.
+
 ```bash
 chronocopy purge 'dev/**/*.log' --dry-run
 chronocopy purge 'dev/**/*.log'
 ```
 
 ## Check that the backup is healthy
+
+The quick check only confirms that the stored files exist and have the right size, while the full check
+reads their content as well, so it takes considerably longer.
 
 ```bash
 chronocopy check --quick

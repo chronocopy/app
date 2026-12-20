@@ -71,7 +71,10 @@ pub fn all_help() -> String {
 pub fn commands_md() -> String {
     let sections: String =
         commands().iter().map(|(name, help)| format!("## `{name}`\n\n```text\n{}\n```\n\n", tidy(help))).collect();
-    format!("# Commands\n\n{sections}")
+    format!(
+        "# Commands\n\nThis page lists every command that chronocopy offers, together with the same help text that \
+         you get in the terminal when you run `chronocopy help <command>`.\n\n{sections}"
+    )
 }
 
 fn json_block(value: &impl serde::Serialize) -> String {
@@ -80,9 +83,12 @@ fn json_block(value: &impl serde::Serialize) -> String {
 
 pub fn config_md() -> String {
     format!(
-        "# Config file\n\nDefault place: `~/.config/chronocopy/config.toml`. Set `repo` or `[smb]`, not both. \
-         Patterns are gitignore-style: without `/` they match at any depth, a leading `/` anchors them to the \
-         source, `*` does not cross `/`, and excludes win.\n\n## Example\n\n```toml\n{EXAMPLE}```\n\n\
+        "# Config file\n\nchronocopy looks for its config file at `~/.config/chronocopy/config.toml` unless you point \
+         it somewhere else. In that file you should set either `repo` or an `[smb]` section, but never both of them. \
+         The patterns follow the style of `.gitignore`, so a pattern without a `/` matches at any depth, a leading \
+         `/` anchors it to the top of the source folder, a `*` never crosses a `/`, and whenever an include and an \
+         exclude both match, the exclude wins. A source with `gitignore = true` also skips what the `.gitignore` \
+         files inside it ignore, except for what its `gitignore_keep` patterns name.\n\n## Example\n\n```toml\n{EXAMPLE}```\n\n\
          ## Schema\n\n{}",
         json_block(&schema_for!(ConfigFile))
     )
@@ -112,10 +118,12 @@ fn documents() -> String {
 
 pub fn json_md() -> String {
     format!(
-        "# JSON output\n\nWith `--json` each command prints one document on stdout; warnings and progress go to \
-         stderr. Each document has a `schema` field. Fields are only added within a version. Sizes are bytes, \
-         times are ISO 8601 with the offset.\n\n`diff` prints the backup document with the schema `chronocopy.diff/1`. An error is `{{\"schema\": \"chronocopy.error/1\", \"code\", \
-         \"message\", \"hint\"}}`.\n\n{}",
+        "# JSON output\n\nWhen you add `--json` to a command, it prints a single document on stdout, while warnings \
+         and progress information go to stderr. Every document carries a `schema` field that tells you what kind of \
+         document it is, and within one schema version fields are only ever added. Sizes are given in bytes, and \
+         times are written in ISO 8601 format including the offset.\n\nThe `diff` command prints the same document \
+         as `backup` does, but with the schema `chronocopy.diff/1`. When something goes wrong, you receive an error \
+         document of the form `{{\"schema\": \"chronocopy.error/1\", \"code\", \"message\", \"hint\"}}`.\n\n{}",
         documents()
     )
 }

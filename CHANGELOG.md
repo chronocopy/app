@@ -6,31 +6,45 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
-## [0.0.1] - 2026-12-20
-
-First release.
+## [0.0.2] - 2026-12-20
 
 ### Added
 
-- Backup of several folders to one repository on a mounted share, with gitignore-style include and
-  exclude patterns. Only new and changed files are copied, and identical content is stored once.
-- File permissions are recorded and restored. A permission change alone is recorded without copying.
-- A snapshot per run. `list`, `ls` and `versions` show the history; `restore` brings back files by
-  date, by version or after deletion, into a folder you choose.
-- `--progress` on `backup`, `restore` and `check`: the total percentage, a line per file and, on a
-  terminal, the progress of the current file.
-- `diff` and `status` show what would be copied and how much space the backup uses.
-- Large files keep one current copy instead of history.
-- `cleanup` with a retention period that keeps every date of the window restorable, `purge` to remove
-  files from all history, and `check` to verify the stored data.
-- Connects to an SMB share by itself on macOS, without putting the password on a command line.
-- `--json` on every command, documented exit codes, `llm-guide`, `llms.txt` and `llms-full.txt`.
-- `config init` writes a starter config file to edit, and never overwrites one.
+- A source can now obey the `.gitignore` files inside it with `gitignore = true`, so that you no longer
+  have to list build output and dependency folders yourself. Files that git does not hold either, such
+  as `.env`, can still be backed up by naming them in `gitignore_keep`.
+
+## [0.0.1] - 2026-12-20
+
+This is the first release of chronocopy.
+
+### Added
+
+- You can back up several folders into one repository on a mounted share and choose what goes in with
+  include and exclude patterns that work like the ones in `.gitignore`. Only new and changed files are
+  copied, and identical content is stored just once.
+- File permissions are recorded along with the files and restored with them, and when only the
+  permissions of a file have changed, this is recorded without copying the file again.
+- Every run that finds changes creates a snapshot. The `list`, `ls` and `versions` commands let you
+  browse the history, while `restore` brings files back by date, by version or after they have been
+  deleted, always into a folder that you choose.
+- The `--progress` option of `backup`, `restore` and `check` shows the total percentage and a line for
+  every file, and on a terminal it also shows how far the current file has got.
+- The `diff` and `status` commands show what would be copied and how much space the backup is using.
+- Large files are kept as a single current copy instead of with their full history.
+- The `cleanup` command applies a retention period while keeping every date within it restorable,
+  `purge` removes chosen files from all of the history, and `check` verifies the stored data.
+- On macOS, chronocopy can connect to an SMB share by itself, without ever putting the password on a
+  command line.
+- Every command supports `--json` and has documented exit codes, and there are `llm-guide`, `llms.txt`
+  and `llms-full.txt` for AI agents.
+- The `config init` command writes a starter config file for you to edit, and it never overwrites one
+  that already exists.
 
 ### Known limitations
 
-- Connecting to an SMB share by itself has not been tried against a real NAS yet. Backing up to an
-  already mounted folder has.
-- The program is not signed or notarized, so macOS needs one `xattr` command after a download by
-  browser.
+- Connecting to an SMB share by itself has not been tried against a real NAS yet, although backing up to
+  a folder that is already mounted has been.
+- The program is not signed or notarized, which means that macOS needs you to run one `xattr` command
+  after you download it with a browser.
 - File owner and group, extended attributes, symbolic links and empty folders are not backed up.

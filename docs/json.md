@@ -1,8 +1,8 @@
 # JSON output
 
-With `--json` each command prints one document on stdout; warnings and progress go to stderr. Each document has a `schema` field. Fields are only added within a version. Sizes are bytes, times are ISO 8601 with the offset.
+When you add `--json` to a command, it prints a single document on stdout, while warnings and progress information go to stderr. Every document carries a `schema` field that tells you what kind of document it is, and within one schema version fields are only ever added. Sizes are given in bytes, and times are written in ISO 8601 format including the offset.
 
-`diff` prints the backup document with the schema `chronocopy.diff/1`. An error is `{"schema": "chronocopy.error/1", "code", "message", "hint"}`.
+The `diff` command prints the same document as `backup` does, but with the schema `chronocopy.diff/1`. When something goes wrong, you receive an error document of the form `{"schema": "chronocopy.error/1", "code", "message", "hint"}`.
 
 ## `chronocopy.backup/1`
 
@@ -1234,6 +1234,16 @@ With `--json` each command prints one document on stdout; warnings and progress 
             "type": "string"
           }
         },
+        "gitignore": {
+          "description": "Whether `.gitignore` files inside the folder are obeyed.",
+          "type": "boolean"
+        },
+        "gitignore_keep": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "include": {
           "type": "array",
           "items": {
@@ -1251,7 +1261,9 @@ With `--json` each command prints one document on stdout; warnings and progress 
         "name",
         "path",
         "include",
-        "exclude"
+        "exclude",
+        "gitignore",
+        "gitignore_keep"
       ]
     }
   }

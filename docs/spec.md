@@ -10,6 +10,7 @@ Goals:
 
 - Back up **several source folders** (for example `~/Development` and `~/Documents`) into one repository on a mounted SMB or NFS share.
 - Include and exclude files with glob patterns, per source and globally.
+- Optionally obey the `.gitignore` files inside a source, so a folder of many projects needs no hand-written excludes.
 - Show the diff and the **transfer size before copying** (`chronocopy diff`), then copy only new or changed files.
 - Keep a **remote inventory** on the NAS, so a run never has to scan the whole NAS.
 - Keep **history**: every backup is a snapshot that can be restored by date.
@@ -42,7 +43,7 @@ All logic runs in the client. The repository is a plain folder on the mounted sh
 A backup run works in five steps:
 
 1. Read the remote inventory for this host (one small file).
-2. Walk the local source folders, applying include and exclude patterns.
+2. Walk the local source folders, applying include and exclude patterns and, where a source asks for it, `.gitignore` files.
 3. Compare each file’s size and modification time with the inventory. Only files that differ are hashed.
 4. Copy new content into `objects/` (or `current/` for large files), skipping any object that already exists.
 5. Write the new snapshot manifest, then replace the inventory. A run that fails before step 5 leaves no snapshot, so the previous state stays valid.
@@ -71,7 +72,7 @@ The `object` or `current` class of a file is decided again on every run, so a ch
 
 **Deleted files are kept.** A file deleted locally is never removed from the NAS by `backup`. The new snapshot records a tombstone for it in its `deleted` list (source, path, deleted\_at, and the last version’s hash, size, mtime and store), and every later snapshot carries the tombstone forward; `backup` never expires it. This keeps the last version stored and restorable, small or large, for N days after the deletion, however rarely backups run. Only `cleanup` removes it after that. A large file deleted locally keeps its `current/` copy on the same terms. There is one retention period for everything (not per folder or file type): `cleanup --keep-days N`, or `retention.keep_days` when the flag is left out.
 
-**Removed from the config is not deleted.** When a source is removed from the config, or a new exclude pattern stops matching files that still exist locally, `backup` deletes nothing. New snapshots simply stop including those files, and they are reported as “no longer backed up”, not as deleted (no tombstone). Older snapshots keep them until `cleanup` ages those snapshots out. To drop them from every snapshot right away, use `purge`.
+**Removed from the config is not deleted.** When a source is removed from the config, or a new exclude pattern or `.gitignore` line stops matching files that still exist locally, `backup` deletes nothing. New snapshots simply stop including those files, and they are reported as “no longer backed up”, not as deleted (no tombstone). Older snapshots keep them until `cleanup` ages those snapshots out. To drop them from every snapshot right away, use `purge`.
 
 **Missing sources are never “everything deleted”.** If a source root is missing, unmounted or unreadable, or exists but is empty while the inventory has files for it, `backup` and `diff` warn loudly, skip that source and carry its previous entries forward unchanged. The other sources are backed up normally, and the exit code is non-zero so scripts notice. `--strict` turns the warning into an error.
 
@@ -91,6 +92,8 @@ exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 name = "dev"
 path = "~/Development"
 exclude = ["**/node_modules/**", "**/target/**", "**/.venv/**"]
+gitignore = true                  # optional; also obey the .gitignore files inside
+gitignore_keep = [".env*"]        # back these up even when gitignored
 
 [[source]]
 name = "docs"
@@ -111,6 +114,16 @@ keep_days = 90                    # default for `cleanup`; --keep-days overrides
 `chronocopy config check` validates the file and prints the resolved sources and patterns.
 
 `chronocopy config init` writes a starter file to the same place: the commented example, built into the binary, with this Mac’s name as `host` and mode `0600`. It never overwrites a file. A command that finds no config says to run it.
+
+**`.gitignore` files.** `gitignore = true` on a source makes it skip what the `.gitignore` files inside it ignore. It is off by default.
+
+- Every `.gitignore` from the source root down is read and applies to its own folder and everything below. A deeper file wins, `!` re-includes, and nothing inside an ignored folder can be re-included, as in git.
+- Config `exclude` wins over everything, then `gitignore_keep`, then `.gitignore`. `include` still narrows the result and does not bring back ignored files.
+- `gitignore_keep` is for ignored files that git does not hold either, such as `.env`. Its patterns work like `include`. It does not look inside an ignored folder unless it names that folder (`secrets/`). Setting it without `gitignore = true` is a config error.
+- Not read: `.gitignore` files above the source root, `.git/info/exclude`, the global git ignore file and the git index. So a force-added (tracked but ignored) file is skipped unless kept.
+- A `.gitignore` that cannot be read, or a line in it that is not a valid pattern, gives a warning and ignores nothing, so a mistake backs up more, not less.
+- Matching is case-sensitive, like the config patterns. A `.gitignore` that is a symbolic link is not followed, as in git.
+- One known difference from git: the `ignore` crate reads `{a,b}` as “a or b”, where git takes the braces literally.
 
 ## NAS connection (SMB)
 
@@ -328,7 +341,7 @@ A static Astro site (TypeScript) at chronocopy.app, living in a `site/` folder o
 
 ## Build, release and roadmap
 
-**Stack.** Rust (stable), with `clap` for the CLI, `serde` + `toml` + `serde_json` for config and manifests, `globset` for patterns, `walkdir` for scanning, `blake3` for hashing, `zstd` for manifest compression, `chrono` for dates, core-foundation for the NetFS mount, ctrlc for clean Ctrl-C handling, and `anyhow` for errors. MIT licence.
+**Stack.** Rust (stable), with `clap` for the CLI, `serde` + `toml` + `serde_json` for config and manifests, `globset` for patterns, `ignore` for `.gitignore` files, `walkdir` for scanning, `blake3` for hashing, `zstd` for manifest compression, `chrono` for dates, core-foundation for the NetFS mount, ctrlc for clean Ctrl-C handling, and `anyhow` for errors. MIT licence.
 
 **CI.** GitHub Actions runs `cargo fmt --check`, `cargo clippy` and `cargo test` on macOS and Linux for every push and pull request.
 
@@ -363,6 +376,7 @@ Details to settle in code, so the build in Claude Code starts from the same rule
 **Rules:**
 
 - **Patterns.** A pattern without `/` matches at any depth (`node_modules` equals `**/node_modules`); a leading `/` anchors it to the source root; `*` never crosses `/`. Global excludes are added to each source’s excludes. An excluded directory is not entered at all.
+- **Gitignore.** The `ignore` crate’s gitignore matcher reads git’s syntax; `domain::pattern` stays the only place that decides what is selected.
 - **Sizes.** `KB`/`MB`/`GB` are powers of 1000, `KiB`/`MiB`/`GiB` powers of 1024, a bare number is bytes. A file is large when its size is over the limit for its lowercase extension, else over `default_limit`.
 - **Host name.** Defaults to the machine’s host name without `.local`, with characters other than letters, digits, `-`, `_` and `.` replaced by `-`.
 - **Missing source folder.** A missing, unmounted, unreadable or unexpectedly empty source root is skipped with a warning and its previous entries are carried forward unchanged, so it never looks like everything was deleted. Non-zero exit code; `--strict` makes it an error.
@@ -373,7 +387,7 @@ Details to settle in code, so the build in Claude Code starts from the same rule
 - **Inventory fallback.** If `inventory/<host>.json.zst` is missing, use the newest snapshot of that host.
 - **Backup and cleanup together.** `backup` refuses to start while the cleanup lock exists; `cleanup` refuses while any host lock exists, so it never deletes a file a running backup just wrote.
 - **Retention.** One period in days for everything. `cleanup` deletes this host’s snapshots older than N days except the newest of those, then deletes every object that no remaining snapshot of any host refers to, since objects are shared across hosts.
-- **Deleted vs no longer backed up.** For each inventory entry missing from the scan, `backup` checks whether its source is still configured and whether the path still exists locally. Source gone from the config, or file still on disk but now excluded: “no longer backed up”, no tombstone. Otherwise the file was deleted: a tombstone goes into the snapshot’s `deleted` list and is carried forward by every later `backup`; a file that comes back is dropped from the list. Only `cleanup` expires tombstones, rewriting the kept manifests and the inventory, so `--keep-days` can override the configured period. Tombstones of a source that was removed from the config are carried forward too. Tombstones count as references, so `cleanup` never removes a deleted file’s object or `current/` copy before its time.
+- **Deleted vs no longer backed up.** For each inventory entry missing from the scan, `backup` checks whether its source is still configured and whether the path still exists locally. Source gone from the config, or file still on disk but now excluded or gitignored: “no longer backed up”, no tombstone. Otherwise the file was deleted: a tombstone goes into the snapshot’s `deleted` list and is carried forward by every later `backup`; a file that comes back is dropped from the list. Only `cleanup` expires tombstones, rewriting the kept manifests and the inventory, so `--keep-days` can override the configured period. Tombstones of a source that was removed from the config are carried forward too. Tombstones count as references, so `cleanup` never removes a deleted file’s object or `current/` copy before its time.
 - **Status sizes.** Computed from manifests: local size from the scan, latest snapshot size, history = unique objects not in the latest snapshot, plus data kept only by tombstones of deleted files, plus other hosts’ unique data. NAS free space from `statvfs` on the repository path.
 - **Date resolution.** Ids are UTC; user input and output are local time. A bare date means the end of that day in local time; \~N indexes count back from the newest; `latest` is accepted too.
 - **Restore.** Sets each file’s modification time and permissions from the manifest; folders get default permissions. It writes only inside the `--to` folder, as `<dir>/<source>/<path>`. Filters use the same glob rules as the config patterns. Restoring in place is left out on purpose. Files restored from `current/` are counted and named in the output.

@@ -1,6 +1,7 @@
 # Logo and icons
 
-The original logo and icon files of chronocopy. The website (stage 2) builds its favicon and social
-preview image from these.
+This folder holds the original logo and icon files of chronocopy, which the website planned for the
+second stage of the project will use to build its favicon and its social preview image.
 
-Prefer SVG where you have it, plus PNG exports at the sizes you need.
+Wherever you can, please use the SVG files, and export PNG copies from them in whatever sizes you happen
+to need.

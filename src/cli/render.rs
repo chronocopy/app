@@ -366,6 +366,12 @@ impl Text for ConfigReport {
             if !source.exclude.is_empty() {
                 line!(out, "  exclude   {}", source.exclude.join("  "));
             }
+            if source.gitignore {
+                line!(out, "  gitignore obeyed");
+            }
+            if !source.gitignore_keep.is_empty() {
+                line!(out, "  keep      {}", source.gitignore_keep.join("  "));
+            }
         }
         let limits: String = self
             .limits_by_extension

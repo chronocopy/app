@@ -1,13 +1,16 @@
 //! `purge`: remove matching files from all of this host's history, on request.
 
-use std::{collections::BTreeSet, fs};
+use std::collections::BTreeSet;
 
 use anyhow::Result;
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{Count, maintenance, report, session::Session};
-use crate::domain::{pattern::Selector, refs::StoredFile, types::FileKey};
+use crate::{
+    domain::{pattern::Selector, refs::StoredFile, types::FileKey},
+    infra::scan::would_back_up,
+};
 
 #[derive(Debug)]
 pub struct Options {
@@ -79,11 +82,11 @@ fn still_backed_up(session: &Session, files: &BTreeSet<FileKey>) -> Vec<String> 
     let again = files
         .iter()
         .filter(|key| {
-            session.config.sources.iter().any(|source| {
-                source.name == key.source
-                    && source.rules.selects(key.path.as_str())
-                    && fs::symlink_metadata(source.path.join(key.path.as_str())).is_ok_and(|m| m.is_file())
-            })
+            session
+                .config
+                .sources
+                .iter()
+                .any(|source| source.name == key.source && would_back_up(source, key.path.as_str()))
         })
         .count();
     let these = if again == 1 { "1 file is" } else { &format!("{again} files are") };

@@ -1,6 +1,6 @@
 # Config file
 
-Default place: `~/.config/chronocopy/config.toml`. Set `repo` or `[smb]`, not both. Patterns are gitignore-style: without `/` they match at any depth, a leading `/` anchors them to the source, `*` does not cross `/`, and excludes win.
+chronocopy looks for its config file at `~/.config/chronocopy/config.toml` unless you point it somewhere else. In that file you should set either `repo` or an `[smb]` section, but never both of them. The patterns follow the style of `.gitignore`, so a pattern without a `/` matches at any depth, a leading `/` anchors it to the top of the source folder, a `*` never crosses a `/`, and whenever an include and an exclude both match, the exclude wins. A source with `gitignore = true` also skips what the `.gitignore` files inside it ignore, except for what its `gitignore_keep` patterns name.
 
 ## Example
 
@@ -16,6 +16,8 @@ exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 name = "dev"
 path = "~/Development"
 exclude = ["**/node_modules/**", "**/target/**", "**/.venv/**"]
+# gitignore = true              # also skip what the .gitignore files inside ignore
+# gitignore_keep = [".env*"]    # but back these up even so
 
 [[source]]
 name = "docs"
@@ -195,6 +197,19 @@ keep_days = 90            # default for `cleanup`
       "properties": {
         "exclude": {
           "description": "Never backed up; wins over `include`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "gitignore": {
+          "description": "Also skip what the `.gitignore` files inside the folder ignore (default: false).",
+          "type": "boolean",
+          "default": false
+        },
+        "gitignore_keep": {
+          "description": "Backed up even when a `.gitignore` ignores it; `exclude` still wins. Needs `gitignore = true`.",
           "type": "array",
           "default": [],
           "items": {
