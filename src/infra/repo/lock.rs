@@ -1,0 +1,140 @@
+//! One writer per host, and nothing else running while stored files are deleted.
+
+use std::{
+    fs::{self, File},
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result, bail};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+use super::Repo;
+use crate::domain::{
+    failure::{Code, Failure},
+    types::HostName,
+};
+
+const HOST_SUFFIX: &str = ".lock";
+// A different suffix, so no host name can collide with it.
+const MAINTENANCE: &str = "repository.maintenance";
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Owner {
+    host: String,
+    pid: u32,
+    started_at: DateTime<Utc>,
+}
+
+/// Removes its lock files when dropped.
+#[derive(Debug, Default)]
+pub struct Lock(Vec<PathBuf>);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        self.0.iter().rev().for_each(|path| {
+            let _ = fs::remove_file(path);
+        });
+    }
+}
+
+impl Lock {
+    fn create(&mut self, path: PathBuf, host: &HostName, break_lock: bool) -> Result<()> {
+        if break_lock {
+            let _ = fs::remove_file(&path);
+        }
+        let owner = Owner { host: host.to_string(), pid: std::process::id(), started_at: Utc::now() };
+        let mut file = match File::options().write(true).create_new(true).open(&path) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => bail!(locked(&path)),
+            file => file.with_context(|| format!("cannot create lock {}", path.display()))?,
+        };
+        self.0.push(path);
+        file.write_all(&serde_json::to_vec(&owner)?)?;
+        Ok(())
+    }
+}
+
+fn locked(path: &Path) -> Failure {
+    let owner = fs::read(path).ok().and_then(|bytes| serde_json::from_slice::<Owner>(&bytes).ok());
+    let who = owner.map_or_else(
+        || "another run".into(),
+        |o| format!("{} (pid {}, since {})", o.host, o.pid, o.started_at.to_rfc3339()),
+    );
+    Failure::new(
+        Code::Locked,
+        format!("the repository is locked by {who}"),
+        "Wait for it to finish. If it crashed, run again with --break-lock.",
+    )
+}
+
+impl Repo {
+    fn locks(&self) -> PathBuf {
+        self.root().join("locks")
+    }
+
+    fn host_lock(&self, host: &HostName) -> PathBuf {
+        self.locks().join(format!("{host}{HOST_SUFFIX}"))
+    }
+
+    /// For `backup`. Takes its own lock before looking for the other one, so two cannot both pass.
+    pub fn lock_for_backup(&self, host: &HostName, break_lock: bool) -> Result<Lock> {
+        let mut lock = Lock::default();
+        lock.create(self.host_lock(host), host, break_lock)?;
+        let maintenance = self.locks().join(MAINTENANCE);
+        if break_lock {
+            let _ = fs::remove_file(&maintenance);
+        }
+        if maintenance.try_exists()? {
+            bail!(locked(&maintenance));
+        }
+        Ok(lock)
+    }
+
+    /// For `cleanup` and `purge`, which delete files that all hosts share.
+    pub fn lock_for_maintenance(&self, host: &HostName, break_lock: bool) -> Result<Lock> {
+        let mut lock = Lock::default();
+        lock.create(self.locks().join(MAINTENANCE), host, break_lock)?;
+        lock.create(self.host_lock(host), host, break_lock)?;
+        let ours = self.host_lock(host);
+        for entry in fs::read_dir(self.locks())? {
+            let entry = entry?;
+            let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
+            // `._name` files are macOS metadata on SMB shares, not locks.
+            if path == ours || name.starts_with("._") || !name.ends_with(HOST_SUFFIX) {
+                continue;
+            }
+            if !break_lock {
+                bail!(locked(&path));
+            }
+            fs::remove_file(&path).with_context(|| format!("cannot remove lock {}", path.display()))?;
+        }
+        Ok(lock)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backup_and_maintenance_exclude_each_other() {
+        let folder = tempfile::tempdir().unwrap();
+        let repo = Repo::init(&folder.path().join("repo"), Utc::now()).unwrap();
+        let (a, b) = (HostName::parse("a").unwrap(), HostName::parse("b").unwrap());
+
+        let backup = repo.lock_for_backup(&a, false).unwrap();
+        assert!(repo.lock_for_backup(&a, false).is_err());
+        assert!(repo.lock_for_backup(&b, false).is_ok());
+        assert!(repo.lock_for_maintenance(&b, false).is_err());
+        // The failed attempt left nothing behind.
+        drop(backup);
+        let maintenance = repo.lock_for_maintenance(&b, false).unwrap();
+        assert!(repo.lock_for_backup(&a, false).is_err());
+        assert!(repo.lock_for_backup(&a, true).is_ok(), "a stale lock can be broken");
+        drop(maintenance);
+        assert!(repo.lock_for_backup(&a, false).is_ok());
+        fs::write(repo.locks().join("._a.lock"), "macOS metadata").unwrap();
+        assert!(repo.lock_for_maintenance(&b, false).is_ok());
+    }
+}

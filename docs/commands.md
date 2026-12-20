@@ -1,0 +1,504 @@
+# Commands
+
+## `chronocopy`
+
+```text
+Back up folders to a NAS share with dated snapshots, and restore any file as it was
+
+Usage: chronocopy [OPTIONS] <COMMAND>
+
+Commands:
+  backup     Copy new and changed files, and write a snapshot
+  diff       Show what the next backup would copy, without changing anything
+  status     Compare local sizes with what is on the NAS
+  check      Re-hash the stored files and report missing or damaged ones
+  cleanup    Delete history older than the retention period
+  purge      Remove matching files from every snapshot of this host
+  list       List the snapshots of this host
+  ls         List files as they were at a date
+  versions   Show when matching files changed
+  restore    Copy files as they were into a folder; originals are never touched
+  init       Create the repository
+  config     Work with the config file
+  llm-guide  Print the whole reference, for AI agents
+  help       Print help for a command
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+
+  -V, --version
+          Print version
+```
+
+## `chronocopy backup`
+
+```text
+Copy new and changed files, and write a snapshot
+
+Usage: chronocopy backup [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --dry-run
+          Show what would happen; same as `diff`
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --rehash
+          Hash every file instead of trusting size and modification time
+
+      --json
+          Print the result as one JSON document on stdout
+
+      --strict
+          Fail if a source folder is missing or unreadable
+
+      --break-lock
+          Clear a lock left by a crashed run
+
+      --progress
+          Show the percentage and each file on stderr while it runs
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy diff`
+
+```text
+Show what the next backup would copy, without changing anything
+
+Usage: chronocopy diff [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --rehash
+          Hash every file instead of trusting size and modification time
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --strict
+          Fail if a source folder is missing or unreadable
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy status`
+
+```text
+Compare local sizes with what is on the NAS
+
+Usage: chronocopy status [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy check`
+
+```text
+Re-hash the stored files and report missing or damaged ones
+
+Usage: chronocopy check [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --quick
+          Only check that each file exists with the right size
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --progress
+          Show the percentage and each file on stderr while it runs
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy cleanup`
+
+```text
+Delete history older than the retention period
+
+Usage: chronocopy cleanup [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --keep-days <N>
+          Days of history to keep [default: retention.keep_days]
+
+      --dry-run
+          List what would go and the space freed
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+      --yes
+          Do not require a terminal
+
+      --break-lock
+          Clear locks left by crashed runs
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy purge`
+
+```text
+Remove matching files from every snapshot of this host
+
+Usage: chronocopy purge [OPTIONS] <PATTERNS>...
+
+Arguments:
+  <PATTERNS>...
+          What to remove, as <source>/<glob>
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --exclude <PATTERN>
+          Keep these, as <source>/<glob>
+
+      --dry-run
+          Stop after the list
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+      --yes
+          Do not ask for confirmation
+
+      --break-lock
+          Clear locks left by crashed runs
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy list`
+
+```text
+List the snapshots of this host
+
+Usage: chronocopy list [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy ls`
+
+```text
+List files as they were at a date
+
+Usage: chronocopy ls [OPTIONS] [PATTERNS]...
+
+Arguments:
+  [PATTERNS]...
+          Files, as <source>/<glob>; a folder means everything below it
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --date <DATE>
+          Snapshot to show: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --version <~N>
+          Show which version of each file `restore --version` would pick
+
+      --deleted
+          List kept deleted files instead
+
+      --json
+          Print the result as one JSON document on stdout
+
+      --exclude <PATTERN>
+          Leave these out, as <source>/<glob>
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy versions`
+
+```text
+Show when matching files changed
+
+Usage: chronocopy versions [OPTIONS] <PATTERNS>...
+
+Arguments:
+  <PATTERNS>...
+          Files, as <source>/<glob>
+
+Options:
+      --all
+          Also show snapshots where nothing changed
+
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --since <DATE>
+          Only from this date on
+
+      --exclude <PATTERN>
+          Leave these out, as <source>/<glob>
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy restore`
+
+```text
+Copy files as they were into a folder; originals are never touched
+
+Usage: chronocopy restore [OPTIONS] --to <DIR> [PATTERNS]...
+
+Arguments:
+  [PATTERNS]...
+          Files, as <source>/<glob>; a folder means everything below it
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --date <DATE>
+          Restore the state at: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --version <~N>
+          Restore an earlier version of each file: ~0 is the newest
+
+      --deleted
+          Restore the last version of kept deleted files
+
+      --json
+          Print the result as one JSON document on stdout
+
+      --to <DIR>
+          Target folder
+
+      --overwrite
+          Replace files that already exist in the target folder
+
+      --dry-run
+          List the files and total size only
+
+      --progress
+          Show the percentage and each file on stderr while it runs
+
+      --exclude <PATTERN>
+          Leave these out, as <source>/<glob>
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy init`
+
+```text
+Create the repository
+
+Usage: chronocopy init [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy config`
+
+```text
+Work with the config file
+
+Usage: chronocopy config [OPTIONS] <COMMAND>
+
+Commands:
+  init   Write a starter config file to edit; never overwrites one
+  check  Validate the config and print what it resolves to
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy config init`
+
+```text
+Write a starter config file to edit; never overwrites one
+
+Usage: chronocopy config init [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy config check`
+
+```text
+Validate the config and print what it resolves to
+
+Usage: chronocopy config check [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --connect
+          Also connect to the NAS and check that the repository is writable
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy llm-guide`
+
+```text
+Print the whole reference, for AI agents
+
+Usage: chronocopy llm-guide [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy help`
+
+```text
+Print help for a command
+
+Usage: chronocopy help [OPTIONS] [COMMAND]...
+
+Arguments:
+  [COMMAND]...
+
+
+Options:
+      --all
+          Print the help of every command
+
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+

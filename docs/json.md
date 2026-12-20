@@ -1,0 +1,1287 @@
+# JSON output
+
+With `--json` each command prints one document on stdout; warnings and progress go to stderr. Each document has a `schema` field. Fields are only added within a version. Sizes are bytes, times are ISO 8601 with the offset.
+
+`diff` prints the backup document with the schema `chronocopy.diff/1`. An error is `{"schema": "chronocopy.error/1", "code", "message", "hint"}`.
+
+## `chronocopy.backup/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BackupReport",
+  "type": "object",
+  "properties": {
+    "dry_run": {
+      "type": "boolean"
+    },
+    "snapshot": {
+      "description": "The snapshot written; absent for a dry run or when nothing changed.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SnapshotId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SourceChanges"
+      }
+    },
+    "transfer": {
+      "description": "Bytes to copy for a dry run, bytes copied otherwise.",
+      "$ref": "#/$defs/Transferred"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "dry_run",
+    "sources",
+    "transfer",
+    "warnings"
+  ],
+  "$defs": {
+    "Count": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "bytes"
+      ]
+    },
+    "FileChange": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "store": {
+          "$ref": "#/$defs/Store"
+        }
+      },
+      "required": [
+        "path",
+        "size",
+        "store"
+      ]
+    },
+    "RelPath": {
+      "type": "string"
+    },
+    "SnapshotId": {
+      "type": "string"
+    },
+    "SourceChanges": {
+      "type": "object",
+      "properties": {
+        "added": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          }
+        },
+        "deleted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          }
+        },
+        "modified": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          }
+        },
+        "name": {
+          "$ref": "#/$defs/SourceName"
+        },
+        "no_longer_backed_up": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          }
+        },
+        "permissions_changed": {
+          "description": "Same content, other permissions; nothing is copied.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "added",
+        "modified",
+        "deleted",
+        "permissions_changed",
+        "no_longer_backed_up"
+      ]
+    },
+    "SourceName": {
+      "type": "string"
+    },
+    "Store": {
+      "description": "Where a file's content lives in the repository.",
+      "oneOf": [
+        {
+          "description": "Content-addressed, keeps history.",
+          "type": "string",
+          "const": "object"
+        },
+        {
+          "description": "Large file: one current copy, no history.",
+          "type": "string",
+          "const": "current"
+        }
+      ]
+    },
+    "Transferred": {
+      "type": "object",
+      "properties": {
+        "current_only": {
+          "description": "Large files with one current copy.",
+          "$ref": "#/$defs/Count"
+        },
+        "history": {
+          "description": "Files that keep history.",
+          "$ref": "#/$defs/Count"
+        }
+      },
+      "required": [
+        "history",
+        "current_only"
+      ]
+    }
+  }
+}
+```
+
+
+## `chronocopy.status/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StatusReport",
+  "type": "object",
+  "properties": {
+    "local_total": {
+      "$ref": "#/$defs/Count"
+    },
+    "nas": {
+      "$ref": "#/$defs/NasStatus"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SourceStatus"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "sources",
+    "local_total",
+    "nas",
+    "warnings"
+  ],
+  "$defs": {
+    "Count": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "bytes"
+      ]
+    },
+    "NasStatus": {
+      "type": "object",
+      "properties": {
+        "deleted_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "free_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "history_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "host": {
+          "type": "string"
+        },
+        "latest_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "latest_snapshot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "oldest_snapshot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "oldest_snapshot_age_days": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "other_hosts_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "repository": {
+          "type": "string"
+        },
+        "total_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "repository",
+        "host",
+        "latest_bytes",
+        "history_bytes",
+        "deleted_bytes",
+        "other_hosts_bytes",
+        "total_bytes",
+        "free_bytes"
+      ]
+    },
+    "SourceStatus": {
+      "type": "object",
+      "properties": {
+        "local": {
+          "$ref": "#/$defs/Count"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "pending": {
+          "description": "New and changed files the next backup would look at.",
+          "$ref": "#/$defs/Count"
+        },
+        "skipped": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "local",
+        "pending",
+        "skipped"
+      ]
+    }
+  }
+}
+```
+
+
+## `chronocopy.check/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CheckReport",
+  "type": "object",
+  "properties": {
+    "checked": {
+      "$ref": "#/$defs/Count"
+    },
+    "damaged": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Problem"
+      }
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Problem"
+      }
+    },
+    "quick": {
+      "description": "Only existence and size were checked.",
+      "type": "boolean"
+    },
+    "unreadable": {
+      "description": "Manifests that cannot be read.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "quick",
+    "checked",
+    "missing",
+    "damaged",
+    "unreadable",
+    "warnings"
+  ],
+  "$defs": {
+    "Count": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "bytes"
+      ]
+    },
+    "Problem": {
+      "type": "object",
+      "properties": {
+        "stored": {
+          "description": "Path inside the repository.",
+          "type": "string"
+        },
+        "used_by": {
+          "description": "The backed-up files that need it, as `host: source/path`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "stored",
+        "used_by"
+      ]
+    }
+  }
+}
+```
+
+
+## `chronocopy.cleanup/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CleanupReport",
+  "type": "object",
+  "properties": {
+    "deleted_files_expired": {
+      "description": "Deleted files whose kept version expires.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileKey"
+      }
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "freed": {
+      "description": "Stored files removed, and the space that frees.",
+      "$ref": "#/$defs/Count"
+    },
+    "keep_days": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "snapshots_removed": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SnapshotId"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "dry_run",
+    "keep_days",
+    "snapshots_removed",
+    "deleted_files_expired",
+    "freed",
+    "warnings"
+  ],
+  "$defs": {
+    "Count": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "bytes"
+      ]
+    },
+    "FileKey": {
+      "description": "Identity of a backed-up file.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceName"
+        }
+      },
+      "required": [
+        "source",
+        "path"
+      ]
+    },
+    "RelPath": {
+      "type": "string"
+    },
+    "SnapshotId": {
+      "type": "string"
+    },
+    "SourceName": {
+      "type": "string"
+    }
+  }
+}
+```
+
+
+## `chronocopy.purge/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PurgeReport",
+  "type": "object",
+  "properties": {
+    "dry_run": {
+      "type": "boolean"
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileKey"
+      }
+    },
+    "freed": {
+      "$ref": "#/$defs/Count"
+    },
+    "snapshots_touched": {
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "dry_run",
+    "files",
+    "snapshots_touched",
+    "freed",
+    "warnings"
+  ],
+  "$defs": {
+    "Count": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "bytes"
+      ]
+    },
+    "FileKey": {
+      "description": "Identity of a backed-up file.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceName"
+        }
+      },
+      "required": [
+        "source",
+        "path"
+      ]
+    },
+    "RelPath": {
+      "type": "string"
+    },
+    "SourceName": {
+      "type": "string"
+    }
+  }
+}
+```
+
+
+## `chronocopy.list/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ListReport",
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "string"
+    },
+    "snapshots": {
+      "description": "Oldest first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SnapshotInfo"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "host",
+    "snapshots",
+    "warnings"
+  ],
+  "$defs": {
+    "SnapshotId": {
+      "type": "string"
+    },
+    "SnapshotInfo": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "id": {
+          "$ref": "#/$defs/SnapshotId"
+        },
+        "index": {
+          "description": "`~0` is the newest.",
+          "type": "string"
+        },
+        "new_bytes": {
+          "description": "Content that the snapshot before did not have.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "time": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "time",
+        "index",
+        "files",
+        "bytes",
+        "new_bytes"
+      ]
+    }
+  }
+}
+```
+
+
+## `chronocopy.ls/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LsReport",
+  "type": "object",
+  "properties": {
+    "files": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LsFile"
+      }
+    },
+    "snapshot": {
+      "description": "Absent with `--version`, where each file has its own.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SnapshotId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "files",
+    "warnings"
+  ],
+  "$defs": {
+    "LsFile": {
+      "description": "A backed-up file as reports show it.",
+      "type": "object",
+      "properties": {
+        "deleted_at": {
+          "description": "Only with `--deleted`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "modified": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "permissions": {
+          "description": "Octal, such as `755`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "source": {
+          "$ref": "#/$defs/SourceName"
+        },
+        "store": {
+          "$ref": "#/$defs/Store"
+        }
+      },
+      "required": [
+        "source",
+        "path",
+        "size",
+        "modified",
+        "hash",
+        "store"
+      ]
+    },
+    "RelPath": {
+      "type": "string"
+    },
+    "SnapshotId": {
+      "type": "string"
+    },
+    "SourceName": {
+      "type": "string"
+    },
+    "Store": {
+      "description": "Where a file's content lives in the repository.",
+      "oneOf": [
+        {
+          "description": "Content-addressed, keeps history.",
+          "type": "string",
+          "const": "object"
+        },
+        {
+          "description": "Large file: one current copy, no history.",
+          "type": "string",
+          "const": "current"
+        }
+      ]
+    }
+  }
+}
+```
+
+
+## `chronocopy.versions/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VersionsReport",
+  "type": "object",
+  "properties": {
+    "files": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileVersions"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "files",
+    "warnings"
+  ],
+  "$defs": {
+    "Event": {
+      "type": "string",
+      "enum": [
+        "added",
+        "modified",
+        "unchanged",
+        "deleted",
+        "no_longer_backed_up"
+      ]
+    },
+    "FileInfo": {
+      "description": "A backed-up file as reports show it.",
+      "type": "object",
+      "properties": {
+        "hash": {
+          "type": "string"
+        },
+        "modified": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "permissions": {
+          "description": "Octal, such as `755`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "source": {
+          "$ref": "#/$defs/SourceName"
+        },
+        "store": {
+          "$ref": "#/$defs/Store"
+        }
+      },
+      "required": [
+        "source",
+        "path",
+        "size",
+        "modified",
+        "hash",
+        "store"
+      ]
+    },
+    "FileVersions": {
+      "description": "Identity of a backed-up file.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "rows": {
+          "description": "Oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VersionRow"
+          }
+        },
+        "source": {
+          "$ref": "#/$defs/SourceName"
+        }
+      },
+      "required": [
+        "source",
+        "path",
+        "rows"
+      ]
+    },
+    "RelPath": {
+      "type": "string"
+    },
+    "SnapshotId": {
+      "type": "string"
+    },
+    "SourceName": {
+      "type": "string"
+    },
+    "Store": {
+      "description": "Where a file's content lives in the repository.",
+      "oneOf": [
+        {
+          "description": "Content-addressed, keeps history.",
+          "type": "string",
+          "const": "object"
+        },
+        {
+          "description": "Large file: one current copy, no history.",
+          "type": "string",
+          "const": "current"
+        }
+      ]
+    },
+    "VersionRow": {
+      "type": "object",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/Event"
+        },
+        "file": {
+          "description": "Absent once the file is gone.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "restorable": {
+          "description": "False for an overwritten version of a large file.",
+          "type": "boolean"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/SnapshotId"
+        },
+        "time": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ver": {
+          "description": "The `~N` that `restore --version` takes; absent once the file is gone.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "snapshot",
+        "time",
+        "change",
+        "restorable"
+      ]
+    }
+  }
+}
+```
+
+
+## `chronocopy.restore/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RestoreReport",
+  "type": "object",
+  "properties": {
+    "bytes": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "files": {
+      "description": "Restored, or for a dry run what would be.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileInfo"
+      }
+    },
+    "latest_copy_only": {
+      "description": "Large files, of which only the latest copy exists, whatever date was asked for.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileKey"
+      }
+    },
+    "snapshot": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SnapshotId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "to": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "dry_run",
+    "to",
+    "files",
+    "bytes",
+    "latest_copy_only",
+    "warnings"
+  ],
+  "$defs": {
+    "FileInfo": {
+      "description": "A backed-up file as reports show it.",
+      "type": "object",
+      "properties": {
+        "hash": {
+          "type": "string"
+        },
+        "modified": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "permissions": {
+          "description": "Octal, such as `755`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "source": {
+          "$ref": "#/$defs/SourceName"
+        },
+        "store": {
+          "$ref": "#/$defs/Store"
+        }
+      },
+      "required": [
+        "source",
+        "path",
+        "size",
+        "modified",
+        "hash",
+        "store"
+      ]
+    },
+    "FileKey": {
+      "description": "Identity of a backed-up file.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceName"
+        }
+      },
+      "required": [
+        "source",
+        "path"
+      ]
+    },
+    "RelPath": {
+      "type": "string"
+    },
+    "SnapshotId": {
+      "type": "string"
+    },
+    "SourceName": {
+      "type": "string"
+    },
+    "Store": {
+      "description": "Where a file's content lives in the repository.",
+      "oneOf": [
+        {
+          "description": "Content-addressed, keeps history.",
+          "type": "string",
+          "const": "object"
+        },
+        {
+          "description": "Large file: one current copy, no history.",
+          "type": "string",
+          "const": "current"
+        }
+      ]
+    }
+  }
+}
+```
+
+
+## `chronocopy.init/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InitReport",
+  "type": "object",
+  "properties": {
+    "repository": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "repository",
+    "warnings"
+  ]
+}
+```
+
+
+## `chronocopy.config-check/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConfigReport",
+  "type": "object",
+  "properties": {
+    "connected": {
+      "description": "Whether `--connect` mounted the share and found a writable repository.",
+      "type": "boolean"
+    },
+    "default_limit": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "host": {
+      "type": "string"
+    },
+    "keep_days": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
+    },
+    "limits_by_extension": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      }
+    },
+    "repository": {
+      "description": "A path, or the SMB address without the password.",
+      "type": "string"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SourceSummary"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "repository",
+    "host",
+    "sources",
+    "default_limit",
+    "limits_by_extension",
+    "connected",
+    "warnings"
+  ],
+  "$defs": {
+    "SourceSummary": {
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "include",
+        "exclude"
+      ]
+    }
+  }
+}
+```
+
+
+## `chronocopy.config-init/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConfigInitReport",
+  "type": "object",
+  "properties": {
+    "path": {
+      "description": "The file that was written.",
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "path",
+    "warnings"
+  ]
+}
+```
+

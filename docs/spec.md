@@ -1,0 +1,381 @@
+# chronocopy: design spec
+
+Spec as of 2026-12-20, amended the same day while planning stage 1. This file is the build brief for implementing chronocopy; where code and spec disagree, update the spec first.
+
+`chronocopy` is a single Rust command-line binary for macOS that backs up several chosen folders to a mounted NAS share, copies only what changed, and can roll any file, folder or whole backup back to a past date.
+
+## Goals and non-goals
+
+Goals:
+
+- Back up **several source folders** (for example `~/Development` and `~/Documents`) into one repository on a mounted SMB or NFS share.
+- Include and exclude files with glob patterns, per source and globally.
+- Show the diff and the **transfer size before copying** (`chronocopy diff`), then copy only new or changed files.
+- Keep a **remote inventory** on the NAS, so a run never has to scan the whole NAS.
+- Keep **history**: every backup is a snapshot that can be restored by date.
+- Skip history for **large files** (default over 100 MB, configurable per file type): they keep a single current copy.
+- Ship as one universal macOS binary (Apple Silicon and Intel), open source, built and released by GitHub Actions.
+
+Non-goals for the first version:
+
+- No server component: the NAS is just a folder.
+- No encryption, no compression of file contents: files on the NAS stay plain and readable.
+- No macOS metadata (extended attributes, ACLs, Finder tags, resource forks). Unix permission bits are kept for files.
+- No block-level or partial-file deltas: a changed file is copied whole.
+- Scheduling with launchd comes in stage 2; stage 1 is manual runs.
+
+## Architecture and NAS layout
+
+All logic runs in the client. The repository is a plain folder on the mounted share, and several Macs can share one repository, each under its own host name.
+
+```
+<repo>/                         e.g. /Volumes/backup/chronocopy
+  repo.toml                     format version, created-at
+  objects/ab/cd/abcd…ef         one whole file per unique content (BLAKE3 hash)
+  current/<host>/<source>/…     large files: one current copy, no history
+  snapshots/<host>/2026-12-20T14-30-00Z.json.zst   one manifest per backup run
+  inventory/<host>.json.zst     copy of the latest manifest (the remote inventory)
+  locks/<host>.lock             one writer per host at a time
+  tmp/                          partial writes, renamed into place when complete
+```
+
+A backup run works in five steps:
+
+1. Read the remote inventory for this host (one small file).
+2. Walk the local source folders, applying include and exclude patterns.
+3. Compare each file’s size and modification time with the inventory. Only files that differ are hashed.
+4. Copy new content into `objects/` (or `current/` for large files), skipping any object that already exists.
+5. Write the new snapshot manifest, then replace the inventory. A run that fails before step 5 leaves no snapshot, so the previous state stays valid.
+
+## Inventory, objects, snapshots and large files
+
+The remote inventory is what makes runs fast: one read gives the full last-known state, so the NAS is never scanned.
+
+**Snapshot manifest.** A zstd-compressed JSON file per run, holding the host, the time, the config sources, and one entry per file:
+
+| Field | Meaning |
+| --- | --- |
+| `source` | Source name from the config, e.g. `dev` |
+| `path` | Path relative to the source root |
+| `size` | Bytes |
+| `mtime` | Modification time, nanoseconds since epoch |
+| `mode` | Unix permission bits (`rwx` for user, group and others); setuid, setgid and sticky are not kept |
+| `hash` | BLAKE3 of the content (hex) |
+| `store` | `object` (has history) or `current` (large file, latest copy only) |
+
+**Objects.** History files are stored once per unique content at `objects/<2 hex>/<2 hex>/<hash>`, as the plain original bytes. Unchanged files cost nothing in a new snapshot, and the same file in two folders or on two Macs is stored once.
+
+**Large files.** A file whose size is over its limit is copied to `current/<host>/<source>/<path>` and overwritten in place (write to `tmp/`, then rename). Limits come from `[large_files]`: a default (100 MB) and per-extension overrides, where `0` means always current-only. Restoring an old date gives the current copy of such a file, and the restore output says so.
+
+The `object` or `current` class of a file is decided again on every run, so a changed limit also applies to unchanged files. A `current/` copy is replaced before the manifest is written, so an interrupted run can leave a copy newer than the latest snapshot. `check` reports such a copy as a warning, not as damage, and the next backup records it.
+
+**Deleted files are kept.** A file deleted locally is never removed from the NAS by `backup`. The new snapshot records a tombstone for it in its `deleted` list (source, path, deleted\_at, and the last version’s hash, size, mtime and store), and every later snapshot carries the tombstone forward; `backup` never expires it. This keeps the last version stored and restorable, small or large, for N days after the deletion, however rarely backups run. Only `cleanup` removes it after that. A large file deleted locally keeps its `current/` copy on the same terms. There is one retention period for everything (not per folder or file type): `cleanup --keep-days N`, or `retention.keep_days` when the flag is left out.
+
+**Removed from the config is not deleted.** When a source is removed from the config, or a new exclude pattern stops matching files that still exist locally, `backup` deletes nothing. New snapshots simply stop including those files, and they are reported as “no longer backed up”, not as deleted (no tombstone). Older snapshots keep them until `cleanup` ages those snapshots out. To drop them from every snapshot right away, use `purge`.
+
+**Missing sources are never “everything deleted”.** If a source root is missing, unmounted or unreadable, or exists but is empty while the inventory has files for it, `backup` and `diff` warn loudly, skip that source and carry its previous entries forward unchanged. The other sources are backed up normally, and the exit code is non-zero so scripts notice. `--strict` turns the warning into an error.
+
+**Trust check.** If a file’s size and mtime match the inventory, it is treated as unchanged. Changed permissions alone are recorded and reported without copying anything. `backup --rehash` hashes everything for a paranoid run, and `check` re-hashes the stored files on the NAS.
+
+## Configuration
+
+One TOML file at `~/.config/chronocopy/config.toml` (override with `--config`). Patterns are gitignore-style globs matched against the path relative to each source; excludes win over includes.
+
+```toml
+repo = "/Volumes/backup/chronocopy"
+# host = "csaba-mbp"            # defaults to the machine's host name
+
+exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
+
+[[source]]
+name = "dev"
+path = "~/Development"
+exclude = ["**/node_modules/**", "**/target/**", "**/.venv/**"]
+
+[[source]]
+name = "docs"
+path = "~/Documents"
+include = ["**"]                  # optional; default is everything
+
+[large_files]
+default_limit = "100MB"
+[large_files.by_extension]
+mov = "50MB"
+dmg = "0"                         # never keep history
+iso = "0"
+
+[retention]
+keep_days = 90                    # default for `cleanup`; --keep-days overrides it
+```
+
+`chronocopy config check` validates the file and prints the resolved sources and patterns.
+
+`chronocopy config init` writes a starter file to the same place: the commented example, built into the binary, with this Mac’s name as `host` and mode `0600`. It never overwrites a file. A command that finds no config says to run it.
+
+## NAS connection (SMB)
+
+chronocopy connects to the SMB share itself at the start of every command that needs the repository, and disconnects when it is done, also after an error or Ctrl-C. Credentials live in the config file.
+
+```toml
+# Instead of `repo = ...`, describe the share; the repository is <mount point>/<path>.
+[smb]
+host = "nas.local"
+share = "backup"
+user = "csaba"
+password = "plain-text-password"   # file must be chmod 600
+path = "chronocopy"                # folder inside the share that holds the repository
+# mount_point = "~/.chronocopy/mnt/backup"   # default; private, hidden from Finder
+connect_timeout = "30s"
+retries = 3
+```
+
+Set either `repo` (a path that is already mounted, chronocopy never mounts or unmounts it) or `[smb]`, not both. `--no-mount` on any command uses an existing mount of the same share instead of connecting.
+
+**How it mounts: the macOS NetFS framework.** chronocopy calls `NetFSMountURLSync` from Rust (FFI through `core-foundation`), passing user and password as function arguments. The options ask for no UI, a soft mount and mounting at exactly the configured mount point.
+
+| Option | Credentials exposed? | Verdict |
+| --- | --- | --- |
+| NetFS API (`NetFSMountURLSync`) | No: passed in memory, never in a command line or file | **Chosen.** Same mechanism Finder uses; needs a small FFI layer |
+| `mount_smbfs //user:pass@host/share` | Yes: the password is in the process arguments, visible to `ps` while it runs | Rejected |
+| `mount_smbfs -N` with a password in `~/Library/Preferences/nsmb.conf` | A second plain-text copy of the password on disk | Fallback only if NetFS breaks on a future macOS |
+
+**Rules:**
+
+- **Ownership.** Before mounting, chronocopy lists current mounts (`getfsstat`). If the same `//user@host/share` is already mounted, by Finder or by hand, it uses that mount and never unmounts it. It only unmounts a share it mounted itself in this run.
+- **Clean disconnect.** Unmount runs from a guard that fires on success, on error and on Ctrl-C. The first Ctrl-C stops after the current file, writes no snapshot, releases the lock and unmounts; a second Ctrl-C exits at once. Unmount uses `unmount(2)` and, if the share is busy, retries for 10 seconds, then reports the mount point instead of forcing it.
+- **Leftover mounts.** If a crash left chronocopy’s own mount point mounted, the next run reuses it and unmounts it at the end.
+- **Timeouts and retry.** Connecting gives up after `connect_timeout` and retries `retries` times with growing pauses (2 s, 5 s, 10 s). The soft mount makes file operations fail instead of hanging when the NAS drops off; a failed copy is retried once, then the run stops cleanly without writing a snapshot.
+- **Password hygiene.** If the config file holds a password and its permissions are wider than `0600`, every command prints a warning with the `chmod 600` fix. The password is never printed: `config check` shows it as `********`, and errors and logs show `smb://csaba@nas.local/backup`, never the password.
+- **Mount point.** Defaults to `~/.chronocopy/mnt/<share>`, created with mode `0700`, so the share does not appear in `/Volumes` or the Finder sidebar while a backup runs.
+- **Test.** `chronocopy config check --connect` mounts, checks that `repo.toml` is readable and writable, and unmounts.
+- **Later: Keychain.** Stage 2 can add `password_source = "keychain"`, reading the password from the macOS Keychain so the config holds no secret. The plain-text `password` stays supported.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `chronocopy backup` | Copies new and changed files and writes a snapshot. `--rehash` hashes every file instead of trusting size and mtime |
+| `chronocopy diff` | Dry run: added, changed, deleted and no-longer-backed-up files per source, with file counts and bytes to transfer (history vs current-only), plus warnings for missing sources. Same as `backup --dry-run` |
+| `chronocopy status` | Size overview: local size per source next to the size on the NAS, which can be larger (see below) |
+| `chronocopy check` | Integrity check: re-hashes stored files and reports missing or damaged ones. `--quick` only checks that each file exists with the right size |
+| `chronocopy cleanup [--keep-days N]` | Deletes snapshots that are no longer needed to restore any date in the last N days, and tombstones of files deleted more than N days ago, then removes stored files that nothing refers to any more. Without `--keep-days` it uses `retention.keep_days`; with neither it refuses to run. `--dry-run` lists what would go and the space freed |
+| `chronocopy purge <pattern...>` | Removes matching files from every snapshot and deletes their stored data, e.g. after dropping a source from the config. Always shows the list first and asks for confirmation (see below) |
+| `chronocopy list` | Lists snapshots for this host: id, time, file count, total size, new bytes |
+| `chronocopy ls --date <date> [pattern...]` | Lists files as they were at a date, with the same patterns as `restore`. `--deleted` lists kept deleted files instead |
+| `chronocopy versions <pattern...>` | Shows when matching files changed: one row per version with snapshot date, change type, size, modification time and content hash (see below) |
+| `chronocopy restore (--date <date> \| --version ~N) --to <dir> [pattern...]` | Copies files as they were at a date into a local target folder. The target is required, and original local files are never overwritten. `--deleted` restores the last version of kept deleted files. `--dry-run` lists the files and total size first |
+| `chronocopy init` | Creates the repository layout at `repo` and writes `repo.toml` |
+| `chronocopy config check` | Validates the config and prints the resolved sources and patterns |
+| `chronocopy config init` | Writes a starter config file to edit; never overwrites one |
+| `chronocopy llm-guide` | Prints `llms-full.txt` for the installed version |
+| `chronocopy help --all` | Prints the help of every command |
+
+Further flags: `restore --overwrite` replaces files that already exist under `--to`; `--break-lock` clears a stale lock; `--strict` turns a skipped source into an error.
+
+**Progress.** `backup`, `restore` and `check` take `--progress`. It writes to stderr: one line per finished file with the total percentage (and whether it was already stored or skipped), and, when stderr is a terminal, a live line below with files, bytes, speed and the current file’s own percentage. The percentage goes by bytes, or by files for `check --quick`. Reports on stdout, also with `--json`, are the same with and without it, and `--dry-run` shows no progress.
+
+**Snapshot ids and dates.** Any number of snapshots per day is fine. Each snapshot’s id is its UTC start time to the second, e.g. `2026-12-20T14-30-00Z` (dashes instead of colons, which SMB file names do not allow), so ids are unique, sort by time and need no counter. In the rare case two runs would start in the same second, the second run waits for the next second. `list` shows every snapshot with its local time, and also a short index (`~0` newest, `~1` the one before, and so on).
+
+A `<date>` accepts:
+
+| Form | Picks |
+| --- | --- |
+| `2026-12-20` | The last snapshot at or before the end of that day, local time |
+| `2026-12-20T15:05` or `2026-12-20T15:05:09` | The last snapshot at or before that local time |
+| `2026-12-20T14-30-00Z` | Exactly that snapshot id |
+| `latest` or `~0` | The newest snapshot |
+| `~1`, `~2`, ... | One, two, ... snapshots before the newest |
+
+A time without seconds covers its whole minute, so a time copied from `list` or `versions` finds that snapshot. If no snapshot is old enough, the command stops and names the oldest one.
+
+**Restore filters.** `restore` and `ls` select files with patterns of the form `<source>/<glob>`: the first segment is the source name, the rest is a glob on the path inside it. Several patterns can be given and a file matching any of them is selected; no pattern means everything.
+
+| Pattern | Selects |
+| --- | --- |
+| `docs/**/*.pdf` | Every PDF in the `docs` source |
+| `dev/chronocopy/src` | That folder and everything under it (a plain folder path means the whole subtree) |
+| `dev/notes.md` | One file |
+| `*/**/*.xlsx` | Every Excel file in all sources |
+
+`--exclude <pattern>` takes the same form, can be repeated, and wins over the selecting patterns, e.g. `--exclude 'dev/**/target/**'`. Quote patterns so the shell does not expand them.
+
+Files land in `<dir>/<source>/<relative path>`, so the layout matches the original and can be copied back by hand. Example: `chronocopy restore --date 2026-12-01 --to ~/Restore 'docs/**/*.pdf'`.
+
+**File versions.** `versions` answers “when did this file change?” by walking this host’s snapshots oldest to newest and printing a row each time a matching file’s hash appears, changes or disappears. It uses the same `<source>/<glob>` patterns, and groups rows by file when a pattern matches several:
+
+```
+$ chronocopy versions dev/chronocopy/src/main.rs
+dev/chronocopy/src/main.rs
+  ver  snapshot            change     size     modified           hash
+  ~2   2026-12-01 18:00    added      4.1 KB   2026-12-01 17:52   3f9a1c0e
+  ~1   2026-12-05 09:30    modified   5.8 KB   2026-12-05 09:12   b72d44a1
+  ~0   2026-12-18 21:00    modified   6.2 KB   2026-12-18 20:47   0c1e9f3b
+       2026-12-20 14:30    deleted
+```
+
+**Per-file versions (`~N`).** Besides snapshot indexes, `~N` can count a file’s own versions: `chronocopy restore --version ~1 --to ~/Restore dev/chronocopy/src/main.rs` restores the version before the newest one of that file, wherever it falls in the snapshot list.
+
+- `~0` is the newest stored version, `~1` the one before, and so on, matching the `ver` column of `versions`. Only real content changes count (added or modified), not every snapshot.
+- A deleted marker is not a version, because it has no content. For a file that is deleted now, `~0` is its last version before the deletion, as long as it is still kept.
+- A pattern that matches several files counts per file: each file gets its own `~1`. Files with fewer versions are skipped and listed in a warning.
+- Large current-only files have only `~0`; asking for `~1` is an error that says why.
+- `--version` and `--date` cannot be combined. `ls --version ~N` shows which version of each file would be picked, as a dry run.
+
+* The snapshot column says when a backup first saw the version; the modified column is the file’s own mtime, usually the closer answer to “when did it change”.
+* Snapshots where nothing changed are not shown. `--all` shows every snapshot, `--since <date>` limits the range, `--json` prints the data for scripts.
+* To get a version back by date, pass its snapshot date to `restore`: `chronocopy restore --date 2026-12-05T09:30 --to ~/Restore dev/chronocopy/src/main.rs`.
+* Large current-only files are listed too, marked `current only`: their size and mtime history is known, but only the newest copy can be restored.
+* Snapshots removed by `cleanup` are gone from the history, so the first row may be newer than the file.
+
+`cleanup` keeps every snapshot younger than N days, however many were taken per day, plus the newest snapshot older than N days. So every date within the last N days stays restorable even when backups are rare, and the newest snapshot is never deleted.
+
+**Purge.** `purge` is the only way to delete data from the NAS before its retention period ends. It rewrites this host’s snapshots only, like `cleanup`; stored files are deleted when no host refers to them. It takes the same `<source>/<glob>` patterns, e.g. `chronocopy purge 'old-project/**'` or `chronocopy purge 'dev/**/*.log'`. It prints every matching path, the number of snapshots touched and the space freed, then asks you to type `purge` to confirm; `--dry-run` stops after the list, and `--yes` skips the prompt for scripts. It rewrites the affected manifests and the inventory (atomically, under the cleanup lock), then deletes objects and `current/` copies that nothing refers to any more. If a pattern still matches files in a configured source, `purge` warns that the next backup will copy them again.
+
+**Status output.** `status` scans the sources by metadata only (no hashing) and reads the manifests on the NAS, so it needs no walk of the NAS. The remote total is larger than the local one because it also holds older versions and files deleted locally:
+
+```
+Local sources               files      size   pending
+  dev   ~/Development      12,340    4.2 GB   38 files, 120 MB
+  docs  ~/Documents         2,115    1.9 GB   none
+  total                    14,455    6.1 GB
+
+NAS  /Volumes/backup/chronocopy  (host csaba-mbp)
+  latest snapshot           2026-12-20 14:30     6.0 GB
+  older versions (history)                       2.3 GB
+  deleted files (kept)                           0.8 GB
+  other hosts                                    3.5 GB
+  repository total                              12.6 GB
+  NAS free space                                 1.2 TB
+  oldest snapshot           2026-09-21 (90 days)
+```
+
+Sizes come from the manifests: each stored file counts once, even when several snapshots or hosts share it. `--json` prints the same data for scripts.
+
+## Safety
+
+- **Locking.** `backup` and `cleanup` take `locks/<host>.lock`, created atomically and holding host, pid and start time. `cleanup` also takes a repository-wide lock, because it deletes shared files. A stale lock left by a crashed run can be cleared with `--break-lock`. Each command creates its own lock first and only then looks for the other one, so two commands starting at once cannot both proceed. `purge` locks like `cleanup`.
+- **Atomic writes.** Every object, current copy, manifest and inventory is written to `tmp/` and renamed into place, so a dropped network connection never leaves a half-written file under a real name.
+- **Verify on write.** Bytes are hashed while copying; the object is only renamed into place if the hash matches.
+- **Mount check.** Every command refuses to run if `repo.toml` is missing, so an unmounted share never gets a fresh backup written to the local disk under `/Volumes`.
+- **Manifests are not trusted.** Several Macs write to the share, so absolute paths and `..` in a manifest are rejected, and `restore` never follows a symlink below `--to`.
+- **Restore never touches the originals.** It always writes into the required `--to` folder, never into the source folders, and skips files that already exist there unless `--overwrite` is given. It refuses a `--to` folder inside a backed-up source, so a restore is not backed up as new data.
+- **Deleting is explicit.** Nothing is ever removed from the NAS except by `cleanup` (after the retention period) or `purge` (on request, with confirmation). Both have `--dry-run` to show the list first.
+
+## LLM-friendly usage
+
+chronocopy should be easy for an AI agent such as Claude to run safely: it can discover the commands, read results as JSON, and never delete anything by accident.
+
+**Docs for agents.**
+
+- `llms.txt` in the repository root, in the [llmstxt.org](https://llmstxt.org/) format: an H1 with the name, a one-paragraph blockquote summary, short notes on the safety rules, and H2 sections linking to the Markdown docs (commands, config, JSON output, recipes).
+- `llms-full.txt` next to it, our own convention (not part of the llmstxt.org format): the whole reference in one file, so an agent can load it in one read. It holds every command and flag, the config schema with defaults, the JSON schemas, exit codes and worked examples.
+- Both files are generated from the `clap` definitions and the config and output types by a test (`UPDATE_DOCS=1 cargo test` rewrites them), and CI fails if they are out of date, so the docs always match the binary. Writing into `site/` belongs to stage 2.
+- `chronocopy llm-guide` prints `llms-full.txt` for the installed version, so an agent on a machine without the repo still gets the right reference. `chronocopy help --all` prints every command’s help in one go.
+
+**Machine-readable output.** `--json` on `list`, `ls`, `versions`, `status`, `diff`, `check`, `backup`, `cleanup --dry-run` and `purge --dry-run` prints one JSON document on stdout; warnings and progress go to stderr. Each document starts with `"schema": "chronocopy.<command>/1"`. Fields are only ever added within a schema version; a breaking change bumps it. Sizes are in bytes and times in ISO 8601 with the offset.
+
+**Exit codes.**
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Error, nothing changed (bad usage, bad config, NAS unreachable, lock held) |
+| 2 | Finished with warnings (skipped files, missing source carried forward) |
+| 3 | `check` found missing or damaged data |
+| 4 | A confirmation was needed but not given |
+
+**Non-interactive safety.**
+
+- chronocopy never prompts when stdin is not a terminal. A command that would ask for confirmation exits with code 4 and a message naming the flag to add.
+- Destructive commands, `purge` and `cleanup`, need an explicit `--yes` when run without a terminal. Agents should run them with `--dry-run --json` first, show the result to the person, and only then repeat with `--yes`.
+- `restore` is safe by design (it only writes into `--to`), so it needs no confirmation.
+
+**Actionable errors.** Every error says what failed, why, and what to do next, e.g. `error: share smb://csaba@nas.local/backup not reachable after 3 tries (timeout 30s). Check that the NAS is on, or run with --no-mount if it is already mounted.` With `--json`, errors are a JSON object with `code`, `message` and `hint`, printed on stdout.
+
+**Agent skill (optional).** A `skills/chronocopy/SKILL.md` file in the repository, in the Claude skill format, that people can install. Its recipes:
+
+1. Restore the previous version of a file: `versions <path> --json`, pick `~1`, `restore --version ~1 --to <dir> <path>`.
+2. See what changed since the last backup: `diff --json`.
+3. Find when a file changed: `versions <pattern> --json`.
+4. Free space on the NAS: `status --json`, then `cleanup --keep-days N --dry-run --json`, confirm with the person, then `cleanup --keep-days N --yes`.
+5. Check the backup is healthy: `check --quick --json`, then a full `check` if anything is reported.
+
+## Website (chronocopy.app)
+
+A static Astro site (TypeScript) at chronocopy.app, living in a `site/` folder of the main repository and deployed to GitHub Pages by GitHub Actions.
+
+**Pages.**
+
+| Page | Content |
+| --- | --- |
+| Home | Diff dial logo, one-line pitch, the three promises (only diffs are copied, every version is kept, restore by date or version), a short terminal demo, download button |
+| Features | Multiple sources and patterns, diff before copying, remote inventory, history plus large-file handling, SMB auto-mount, status sizes |
+| Install | Download from GitHub Releases, checksum check, the one-time `xattr` step until the binary is notarized, first config and `init` |
+| Commands | Reference for every command and flag, generated from the CLI |
+| Restore recipes | Previous version of a file, a folder at a date, deleted files, a whole Mac |
+| For AI agents | The LLM guide, links to `/llms.txt` and `/llms-full.txt`, the agent skill |
+| FAQ and comparison | chronocopy vs Time Machine vs rsync: what each copies, history, large files, NAS support, restore options |
+
+**One source for the docs.** The command reference, config reference, `llms.txt` and `llms-full.txt` are generated from the Rust code into `site/src/content/generated/`. The site renders them, and serves `llms.txt` and `llms-full.txt` at the site root, which is where agents look first. CI fails if the generated files are stale, so the site and `chronocopy --help` can never drift. Each docs page also gets a plain `.md` version at the same URL, as llmstxt.org suggests. Astro’s Starlight docs theme fits the reference and recipe pages; the home page is a custom Astro page.
+
+**Same repo, `site/` folder (recommended).** A CLI change and its docs land in one pull request, the generated files need no cross-repo sync, and there is one place for issues. A separate repo only pays off if the site grows its own contributors or release cycle; it can be split out later without changing the domain.
+
+**Hosting and deploy.** GitHub Pages, deployed by a `site.yml` workflow on pushes to `main` that touch `site/` or the generated docs, and on every release tag (so download links and version numbers update). Custom domain chronocopy.app through a `CNAME` file and DNS records at the registrar. `.app` domains only work over HTTPS, which GitHub Pages provides with its free certificate. Cloudflare Pages is the alternative if preview deploys per pull request become important.
+
+**Download.** At build time the site reads the latest GitHub Release and shows the version, file size and SHA-256 next to the download button, with a link to all releases. A Homebrew tap (`brew install csaba/tap/chronocopy` or similar) is added to the Install page once it exists in stage 2.
+
+**SEO and sharing.** A title and description per page, canonical URLs, `sitemap.xml` and `robots.txt` (Astro sitemap integration), and a 1200x630 social preview image built from the Diff dial logo and the tagline, used for Open Graph and Twitter cards. The favicon comes from the same logo.
+
+## Build, release and roadmap
+
+**Stack.** Rust (stable), with `clap` for the CLI, `serde` + `toml` + `serde_json` for config and manifests, `globset` for patterns, `walkdir` for scanning, `blake3` for hashing, `zstd` for manifest compression, `chrono` for dates, core-foundation for the NetFS mount, ctrlc for clean Ctrl-C handling, and `anyhow` for errors. MIT licence.
+
+**CI.** GitHub Actions runs `cargo fmt --check`, `cargo clippy` and `cargo test` on macOS and Linux for every push and pull request.
+
+**Versions.** `version` in `Cargo.toml` is the only version number (SemVer; `0.0.0` means never released). `chronocopy --version` prints it with the commit, commit date and target, and manifests and `repo.toml` record which version wrote them. `CHANGELOG.md` follows Keep a Changelog and has a section for the current version.
+
+**Release.** A push to `main` that raises the version to one without a release runs the checks, builds `aarch64-apple-darwin` and `x86_64-apple-darwin`, joins them with `lipo` into one universal binary, packs `chronocopy-<version>-macos-universal.tar.gz` with a SHA-256 checksum, creates the tag `v<version>` and publishes a GitHub Release with that changelog section as notes. The workflow can also be started by hand to retry a failed run. Code signing and notarization are stage 2 (they need an Apple Developer account); until then users run `xattr -d com.apple.quarantine chronocopy` once, or install with Homebrew.
+
+**Stages.**
+
+1. Stage 1: config, `init`, `backup`, `diff`, `status`, `check`, `cleanup`, `list`, `ls`, versions, purge, `restore`, --json output, llms.txt and llms-full.txt, CI and releases. The agent skill and the chronocopy.app website can follow in stage 2.
+2. Stage 2: `chronocopy schedule install` writes a launchd agent (interval runs, skips when the share is not mounted, log file), a Homebrew tap, signing and notarization.
+3. Later ideas: parallel copying, notifications, a `mount` helper for SMB, thinned retention (keep one per week or month beyond N days).
+
+## Implementation notes
+
+Details to settle in code, so the build in Claude Code starts from the same rules.
+
+**Suggested crate layout** (library plus thin CLI, so the core is testable). The modules are grouped into `domain` (pure rules), `infra` (files, network, system calls), `commands` and `cli`; dependencies only point from `cli` through `commands` to `infra` and `domain`:
+
+| Module | Responsibility |
+| --- | --- |
+| `config` | Load TOML, expand `~`, compile globs, parse sizes, resolve host name |
+| `repo` | Open/init the repository, path helpers, atomic writes, copy-and-hash |
+| `lock` | Host lock and repository-wide cleanup lock |
+| `manifest` | Snapshot and entry types, zstd JSON encode/decode, list and resolve snapshots by date |
+| `mount` | Connect to the SMB share and disconnect |
+| `scan` | Walk sources with directory pruning |
+| `plan` | Compare scan with inventory: added, modified, unchanged, deleted, bytes to transfer |
+| `backup`, `status`, `check`, `cleanup`, versions, `restore` | One module per command |
+| `main` | `clap` CLI and output formatting |
+
+**Rules:**
+
+- **Patterns.** A pattern without `/` matches at any depth (`node_modules` equals `**/node_modules`); a leading `/` anchors it to the source root; `*` never crosses `/`. Global excludes are added to each source’s excludes. An excluded directory is not entered at all.
+- **Sizes.** `KB`/`MB`/`GB` are powers of 1000, `KiB`/`MiB`/`GiB` powers of 1024, a bare number is bytes. A file is large when its size is over the limit for its lowercase extension, else over `default_limit`.
+- **Host name.** Defaults to the machine’s host name without `.local`, with characters other than letters, digits, `-`, `_` and `.` replaced by `-`.
+- **Missing source folder.** A missing, unmounted, unreadable or unexpectedly empty source root is skipped with a warning and its previous entries are carried forward unchanged, so it never looks like everything was deleted. Non-zero exit code; `--strict` makes it an error.
+- **Symlinks** are skipped in stage 1; files with non-UTF-8 names are skipped with a warning.
+- **Hash before copy.** For history files, hash the local file first and skip the copy if the object already exists. If the hash changes during the copy, warn and keep the previous entry.
+- **Unreadable files** are reported as warnings and keep their previous entry, so a permission error never deletes history.
+- **No-change runs** write no snapshot.
+- **Inventory fallback.** If `inventory/<host>.json.zst` is missing, use the newest snapshot of that host.
+- **Backup and cleanup together.** `backup` refuses to start while the cleanup lock exists; `cleanup` refuses while any host lock exists, so it never deletes a file a running backup just wrote.
+- **Retention.** One period in days for everything. `cleanup` deletes this host’s snapshots older than N days except the newest of those, then deletes every object that no remaining snapshot of any host refers to, since objects are shared across hosts.
+- **Deleted vs no longer backed up.** For each inventory entry missing from the scan, `backup` checks whether its source is still configured and whether the path still exists locally. Source gone from the config, or file still on disk but now excluded: “no longer backed up”, no tombstone. Otherwise the file was deleted: a tombstone goes into the snapshot’s `deleted` list and is carried forward by every later `backup`; a file that comes back is dropped from the list. Only `cleanup` expires tombstones, rewriting the kept manifests and the inventory, so `--keep-days` can override the configured period. Tombstones of a source that was removed from the config are carried forward too. Tombstones count as references, so `cleanup` never removes a deleted file’s object or `current/` copy before its time.
+- **Status sizes.** Computed from manifests: local size from the scan, latest snapshot size, history = unique objects not in the latest snapshot, plus data kept only by tombstones of deleted files, plus other hosts’ unique data. NAS free space from `statvfs` on the repository path.
+- **Date resolution.** Ids are UTC; user input and output are local time. A bare date means the end of that day in local time; \~N indexes count back from the newest; `latest` is accepted too.
+- **Restore.** Sets each file’s modification time and permissions from the manifest; folders get default permissions. It writes only inside the `--to` folder, as `<dir>/<source>/<path>`. Filters use the same glob rules as the config patterns. Restoring in place is left out on purpose. Files restored from `current/` are counted and named in the output.
+
+**Tests.** An end-to-end test with temporary folders: back up, change and delete files, back up again, then restore the first snapshot and compare contents, plus unit tests for patterns, sizes, retention and date resolution.

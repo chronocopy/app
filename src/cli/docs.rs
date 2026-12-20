@@ -1,0 +1,142 @@
+//! Documentation generated from the code, so that it cannot drift from the binary.
+//! `tests/docs.rs` keeps the committed copies current.
+
+use clap::CommandFactory;
+use schemars::schema_for;
+
+use super::args::Cli;
+use crate::{
+    commands::{
+        Report,
+        backup::BackupReport,
+        check::CheckReport,
+        cleanup::CleanupReport,
+        config_check::ConfigReport,
+        config_init::ConfigInitReport,
+        history::{ListReport, LsReport, VersionsReport},
+        init::InitReport,
+        purge::PurgeReport,
+        restore::RestoreReport,
+        status::StatusReport,
+    },
+    infra::config::{ConfigFile, EXAMPLE},
+};
+
+const SUMMARY: &str = "chronocopy is a command-line tool for macOS that backs up chosen folders to a NAS share, \
+copies only what changed, and restores any file, folder or whole backup as it was at a past date.";
+
+const SAFETY: &str = "\
+- Only `cleanup` and `purge` delete anything on the NAS. Run them with `--dry-run --json` first, show the
+  result to the person, and only then repeat with `--yes`.
+- `restore` writes only into its `--to` folder and never touches the originals, so it needs no confirmation.
+- Without a terminal chronocopy never prompts: it exits with code 4 and names the flag to add.
+";
+
+const EXIT_CODES: &str = "\
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Error, nothing changed (bad usage, bad config, NAS unreachable, lock held) |
+| 2 | Finished with warnings (skipped files, missing source carried forward) |
+| 3 | `check` found missing or damaged data |
+| 4 | A confirmation was needed but not given |
+";
+
+const RECIPES: &str = include_str!("../../docs/recipes.md");
+
+/// Every command with its help, `config check` included.
+fn commands() -> Vec<(String, String)> {
+    fn walk(command: &mut clap::Command, name: String, out: &mut Vec<(String, String)>) {
+        out.push((name.clone(), command.render_long_help().to_string()));
+        for sub in command.get_subcommands_mut() {
+            let name = format!("{name} {}", sub.get_name());
+            walk(sub, name, out);
+        }
+    }
+    let mut root = Cli::command();
+    root.build();
+    let mut out = Vec::new();
+    walk(&mut root, "chronocopy".into(), &mut out);
+    out
+}
+
+fn tidy(help: &str) -> String {
+    help.lines().map(str::trim_end).collect::<Vec<_>>().join("\n").trim_end().to_string()
+}
+
+pub fn all_help() -> String {
+    commands().iter().map(|(name, help)| format!("=== {name} ===\n\n{}\n\n", tidy(help))).collect()
+}
+
+pub fn commands_md() -> String {
+    let sections: String =
+        commands().iter().map(|(name, help)| format!("## `{name}`\n\n```text\n{}\n```\n\n", tidy(help))).collect();
+    format!("# Commands\n\n{sections}")
+}
+
+fn json_block(value: &impl serde::Serialize) -> String {
+    format!("```json\n{}\n```\n", serde_json::to_string_pretty(value).unwrap_or_default())
+}
+
+pub fn config_md() -> String {
+    format!(
+        "# Config file\n\nDefault place: `~/.config/chronocopy/config.toml`. Set `repo` or `[smb]`, not both. \
+         Patterns are gitignore-style: without `/` they match at any depth, a leading `/` anchors them to the \
+         source, `*` does not cross `/`, and excludes win.\n\n## Example\n\n```toml\n{EXAMPLE}```\n\n\
+         ## Schema\n\n{}",
+        json_block(&schema_for!(ConfigFile))
+    )
+}
+
+fn document<T: Report>() -> String {
+    format!("## `{}`\n\n{}\n", T::SCHEMA, json_block(&schema_for!(T)))
+}
+
+fn documents() -> String {
+    [
+        document::<BackupReport>(),
+        document::<StatusReport>(),
+        document::<CheckReport>(),
+        document::<CleanupReport>(),
+        document::<PurgeReport>(),
+        document::<ListReport>(),
+        document::<LsReport>(),
+        document::<VersionsReport>(),
+        document::<RestoreReport>(),
+        document::<InitReport>(),
+        document::<ConfigReport>(),
+        document::<ConfigInitReport>(),
+    ]
+    .join("\n")
+}
+
+pub fn json_md() -> String {
+    format!(
+        "# JSON output\n\nWith `--json` each command prints one document on stdout; warnings and progress go to \
+         stderr. Each document has a `schema` field. Fields are only added within a version. Sizes are bytes, \
+         times are ISO 8601 with the offset.\n\n`diff` prints the backup document with the schema `chronocopy.diff/1`. An error is `{{\"schema\": \"chronocopy.error/1\", \"code\", \
+         \"message\", \"hint\"}}`.\n\n{}",
+        documents()
+    )
+}
+
+pub fn llms_txt() -> String {
+    format!(
+        "# chronocopy\n\n> {SUMMARY}\n\nSafety rules:\n\n{SAFETY}\n## Docs\n\n\
+         - [Commands](docs/commands.md): every command and flag\n\
+         - [Config](docs/config.md): the config file and its schema\n\
+         - [JSON output](docs/json.md): the schema of every `--json` document\n\
+         - [Recipes](docs/recipes.md): restore, inspect, free space, check health\n\n\
+         ## Optional\n\n- [Full reference](llms-full.txt): all of the above in one file\n"
+    )
+}
+
+pub fn llms_full() -> String {
+    format!(
+        "# chronocopy: full reference\n\n> {SUMMARY}\n\n## Safety rules\n\n{SAFETY}\n## Exit codes\n\n{EXIT_CODES}\n\
+         {}\n{}\n{}{RECIPES}",
+        commands_md(),
+        config_md(),
+        json_md()
+    )
+}

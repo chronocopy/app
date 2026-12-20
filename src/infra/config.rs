@@ -1,0 +1,392 @@
+//! Reading `config.toml` and resolving it into ready-to-use values.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, fmt, fs,
+    io::{ErrorKind, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use anyhow::{Context, Result, bail, ensure};
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+use crate::{
+    domain::{
+        failure::{Code, Failure},
+        pattern::Rules,
+        size::{self, LargeFiles},
+        smb::SmbAddress,
+        types::{HostName, RelPath, SourceName},
+    },
+    infra::sys,
+};
+
+/// A commented example with every setting.
+pub const EXAMPLE: &str = include_str!("../../docs/example-config.toml");
+
+/// The example, naming this Mac as `host`.
+fn starter(host: &HostName) -> String {
+    let named = format!("host = \"{host}\"   # this Mac's name in the backup");
+    EXAMPLE.lines().map(|line| if line.starts_with(r#"# host = "my-mac""#) { &named } else { line }).fold(
+        String::new(),
+        |mut text, line| {
+            text.push_str(line);
+            text.push('\n');
+            text
+        },
+    )
+}
+
+/// Writes a starter file for the user to edit. An existing file is never touched.
+pub fn write_starter(path: &Path) -> Result<()> {
+    let text = starter(&HostName::from_machine(&sys::host_name()?)?);
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).with_context(|| format!("cannot create {}", folder.display()))?;
+    }
+    // Private from the start, because an SMB password may be added to it.
+    let mut file = match fs::File::options().write(true).create_new(true).mode(0o600).open(path) {
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => bail!(Failure::new(
+            Code::Config,
+            format!("{} already exists", path.display()),
+            "Edit it, or pass --config to write another file.",
+        )),
+        file => file.with_context(|| format!("cannot create {}", path.display()))?,
+    };
+    file.write_all(text.as_bytes()).with_context(|| format!("cannot write {}", path.display()))
+}
+
+/// The configuration file as written.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigFile {
+    /// Folder of the repository on an already mounted share. Set this or `[smb]`.
+    pub repo: Option<String>,
+    /// Let chronocopy mount the share itself. Set this or `repo`.
+    pub smb: Option<SmbFile>,
+    /// Name of this Mac in the repository. Defaults to the machine's host name.
+    pub host: Option<String>,
+    /// Patterns excluded from every source.
+    #[serde(default)]
+    pub exclude: Vec<String>,
+    /// The folders to back up.
+    #[serde(default, rename = "source")]
+    pub sources: Vec<SourceFile>,
+    #[serde(default)]
+    pub large_files: LargeFilesFile,
+    #[serde(default)]
+    pub retention: RetentionFile,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SourceFile {
+    /// Unique name; used in restore patterns and as a folder name.
+    pub name: String,
+    /// Folder to back up; `~` is your home folder.
+    pub path: String,
+    /// Only these are backed up (default: everything).
+    #[serde(default)]
+    pub include: Vec<String>,
+    /// Never backed up; wins over `include`.
+    #[serde(default)]
+    pub exclude: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SmbFile {
+    /// Server name or address, optionally `host:port`.
+    pub host: String,
+    pub share: String,
+    pub user: String,
+    /// Plain text; keep the file at mode 600.
+    pub password: String,
+    /// Folder inside the share that holds the repository (default: the share itself).
+    #[serde(default)]
+    pub path: String,
+    /// Default: `~/.chronocopy/mnt/<share>`.
+    pub mount_point: Option<String>,
+    /// Default: `30s`.
+    pub connect_timeout: Option<String>,
+    /// Default: 3.
+    pub retries: Option<u32>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LargeFilesFile {
+    /// Files over this keep only one current copy (default: `100MB`).
+    pub default_limit: Option<String>,
+    /// Limits per extension; `0` means never keep history.
+    #[serde(default)]
+    pub by_extension: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RetentionFile {
+    /// Default for `cleanup --keep-days`.
+    pub keep_days: Option<u32>,
+}
+
+/// A password that cannot be printed by accident.
+#[derive(Clone)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn reveal(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("********")
+    }
+}
+
+#[derive(Debug)]
+pub struct Smb {
+    pub address: SmbAddress,
+    pub password: Secret,
+    /// Folder inside the share.
+    pub path: Option<RelPath>,
+    pub mount_point: PathBuf,
+    pub connect_timeout: Duration,
+    pub retries: u32,
+}
+
+#[derive(Debug)]
+pub enum Location {
+    /// A path that is already mounted; chronocopy never mounts or unmounts it.
+    Path(PathBuf),
+    Smb(Smb),
+}
+
+#[derive(Debug)]
+pub struct Source {
+    pub name: SourceName,
+    pub path: PathBuf,
+    pub include: Vec<String>,
+    /// Global excludes first.
+    pub exclude: Vec<String>,
+    pub rules: Rules,
+}
+
+#[derive(Debug)]
+pub struct Config {
+    pub location: Location,
+    pub host: HostName,
+    pub sources: Vec<Source>,
+    pub large: LargeFiles,
+    pub keep_days: Option<u32>,
+    /// Set when the file holds a password that others can read.
+    pub warning: Option<String>,
+}
+
+pub fn default_path() -> Result<PathBuf> {
+    Ok(home()?.join(".config/chronocopy/config.toml"))
+}
+
+fn home() -> Result<PathBuf> {
+    env::var_os("HOME").map(PathBuf::from).context("HOME is not set")
+}
+
+fn expand(path: &str) -> Result<PathBuf> {
+    let expanded = match path.strip_prefix('~') {
+        Some("") => home()?,
+        Some(rest) if rest.starts_with('/') => home()?.join(rest.trim_start_matches('/')),
+        _ => PathBuf::from(path),
+    };
+    ensure!(expanded.is_absolute(), "path {path:?} must be absolute or start with ~/");
+    Ok(expanded)
+}
+
+fn duration(text: &str) -> Result<Duration> {
+    let split = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
+    let (number, unit) = text.split_at(split);
+    let number: u64 = number.parse().with_context(|| format!("invalid duration {text:?}"))?;
+    match unit {
+        "ms" => Ok(Duration::from_millis(number)),
+        "" | "s" => Ok(Duration::from_secs(number)),
+        "m" => Ok(Duration::from_secs(number.saturating_mul(60))),
+        _ => bail!("invalid duration {text:?}: use ms, s or m"),
+    }
+}
+
+impl Config {
+    pub fn load(path: &Path) -> Result<Self> {
+        let failure = |message: String| {
+            let hint = "Fix the file, then run `chronocopy config check`.";
+            Failure::new(Code::Config, format!("config {}: {message}", path.display()), hint)
+        };
+        let text = fs::read_to_string(path).map_err(|error| match error.kind() {
+            ErrorKind::NotFound => Failure::new(
+                Code::Config,
+                format!("no config file at {}", path.display()),
+                "Create one with `chronocopy config init`.",
+            ),
+            _ => failure(error.to_string()),
+        })?;
+        let file: ConfigFile = toml::from_str(&text).map_err(|error| failure(describe(&text, &error)))?;
+        let has_password = file.smb.is_some();
+        let mut config = Self::resolve(file).map_err(|error| failure(format!("{error:#}")))?;
+
+        let mode = fs::metadata(path)?.permissions().mode();
+        if has_password && mode & 0o077 != 0 {
+            config.warning =
+                Some(format!("others can read the password in {0}; run `chmod 600 '{0}'`", path.display()));
+        }
+        Ok(config)
+    }
+
+    fn resolve(file: ConfigFile) -> Result<Self> {
+        let location = match (file.repo, file.smb) {
+            (Some(repo), None) => Location::Path(expand(&repo)?),
+            (None, Some(smb)) => Location::Smb(Smb::resolve(smb)?),
+            _ => bail!("set either `repo` or `[smb]`, not both"),
+        };
+        let host = match file.host {
+            Some(host) => HostName::from_machine(&host)?,
+            None => HostName::from_machine(&sys::host_name()?)?,
+        };
+
+        ensure!(!file.sources.is_empty(), "add at least one [[source]]");
+        let mut names = BTreeSet::new();
+        let sources = file
+            .sources
+            .into_iter()
+            .map(|source| {
+                let name = SourceName::parse(&source.name)?;
+                ensure!(names.insert(name.clone()), "two sources are named {name}");
+                let exclude: Vec<String> = file.exclude.iter().cloned().chain(source.exclude).collect();
+                let rules = Rules::new(&source.include, &exclude)?;
+                Ok(Source { path: expand(&source.path)?, name, include: source.include, exclude, rules })
+            })
+            .collect::<Result<Vec<_>>>()?;
+
+        if let Location::Path(repo) = &location
+            && let Some(source) = sources.iter().find(|source| repo.starts_with(&source.path))
+        {
+            bail!("the repository {} is inside source {}", repo.display(), source.name);
+        }
+
+        let mut large = LargeFiles::default();
+        if let Some(limit) = &file.large_files.default_limit {
+            large.default_limit = size::parse(limit)?;
+        }
+        for (extension, limit) in &file.large_files.by_extension {
+            large.by_extension.insert(extension.trim_start_matches('.').to_lowercase(), size::parse(limit)?);
+        }
+
+        Ok(Self { location, host, sources, large, keep_days: file.retention.keep_days, warning: None })
+    }
+}
+
+impl Smb {
+    fn resolve(file: SmbFile) -> Result<Self> {
+        ensure!(!file.host.contains(['/', '@']), "smb.host is a server name, without smb:// or a user");
+        ensure!(!file.share.is_empty() && !file.share.contains('/'), "smb.share is a single share name");
+        let mount_point = match &file.mount_point {
+            Some(point) => expand(point)?,
+            None => home()?.join(".chronocopy/mnt").join(&file.share),
+        };
+        let inside = file.path.trim_matches('/');
+        Ok(Self {
+            address: SmbAddress { host: file.host, share: file.share, user: file.user },
+            password: Secret(file.password),
+            path: (!inside.is_empty()).then(|| RelPath::parse(inside)).transpose()?,
+            mount_point,
+            connect_timeout: duration(file.connect_timeout.as_deref().unwrap_or("30s"))?,
+            retries: file.retries.unwrap_or(3),
+        })
+    }
+}
+
+/// A TOML error without the offending line, which might hold the password.
+fn describe(text: &str, error: &toml::de::Error) -> String {
+    let Some(span) = error.span() else { return "invalid TOML".into() };
+    let before = &text[..span.start.min(text.len())];
+    let number = before.matches('\n').count() + 1;
+    let line = text.lines().nth(number - 1).unwrap_or_default();
+    if line.contains("password") {
+        format!("line {number}: invalid password entry")
+    } else {
+        format!("line {number}: {}", error.message())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load(text: &str) -> Result<Config> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("config.toml");
+        fs::write(&path, text)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644))?;
+        Config::load(&path)
+    }
+
+    const SMB: &str = r#"
+        host = "Mac Mini.local"
+        exclude = ["**/.DS_Store"]
+        [smb]
+        host = "nas.local"
+        share = "backup"
+        user = "csaba"
+        password = "s3cret"
+        path = "chronocopy"
+        connect_timeout = "5s"
+        [[source]]
+        name = "dev"
+        path = "~/Development"
+        exclude = ["node_modules"]
+        [large_files.by_extension]
+        MOV = "50MB"
+    "#;
+
+    #[test]
+    fn resolves_the_smb_form_and_warns_about_permissions() {
+        let config = load(SMB).unwrap();
+        assert_eq!(config.host.as_str(), "Mac-Mini");
+        assert_eq!(config.sources[0].exclude, ["**/.DS_Store", "node_modules"]);
+        assert!(config.sources[0].path.ends_with("Development"));
+        assert_eq!(config.large.by_extension["mov"], 50_000_000);
+        assert!(config.warning.unwrap().contains("chmod 600"));
+        let Location::Smb(smb) = config.location else { panic!("expected smb") };
+        assert!(smb.mount_point.ends_with(".chronocopy/mnt/backup"));
+        assert_eq!(smb.connect_timeout, Duration::from_secs(5));
+        assert!(!format!("{smb:?}").contains("s3cret"));
+    }
+
+    #[test]
+    fn errors_never_show_the_password() {
+        for broken in [r#"password = 12345"#, r#"password = "12345"#] {
+            let error = load(&SMB.replace(r#"password = "s3cret""#, broken)).unwrap_err().to_string();
+            assert!(!error.contains("12345"), "{error}");
+        }
+    }
+
+    #[test]
+    fn the_starter_loads_and_names_this_mac() {
+        let host = HostName::parse("some-mac").unwrap();
+        let config = load(&starter(&host)).unwrap();
+        assert_eq!(config.host, host);
+        assert_eq!(config.sources.len(), 2);
+    }
+
+    #[test]
+    fn rejects_mistakes() {
+        let source = "[[source]]\nname = \"a\"\npath = \"/tmp/a\"\n";
+        assert!(load(source).is_err(), "no location");
+        assert!(load("repo = \"/r\"\n").is_err(), "no source");
+        assert!(load(&format!("repo = \"/r\"\n{source}{source}")).is_err(), "duplicate source");
+        assert!(load(&format!("repo = \"/r\"\nexcludes = []\n{source}")).is_err(), "typo");
+        assert!(load(&format!("repo = \"/tmp/a/repo\"\n{source}")).is_err(), "repo inside source");
+        assert!(load(&format!("repo = \"/r\"\n{source}")).is_ok());
+    }
+}

@@ -1,0 +1,21 @@
+# chronocopy
+
+> chronocopy is a command-line tool for macOS that backs up chosen folders to a NAS share, copies only what changed, and restores any file, folder or whole backup as it was at a past date.
+
+Safety rules:
+
+- Only `cleanup` and `purge` delete anything on the NAS. Run them with `--dry-run --json` first, show the
+  result to the person, and only then repeat with `--yes`.
+- `restore` writes only into its `--to` folder and never touches the originals, so it needs no confirmation.
+- Without a terminal chronocopy never prompts: it exits with code 4 and names the flag to add.
+
+## Docs
+
+- [Commands](docs/commands.md): every command and flag
+- [Config](docs/config.md): the config file and its schema
+- [JSON output](docs/json.md): the schema of every `--json` document
+- [Recipes](docs/recipes.md): restore, inspect, free space, check health
+
+## Optional
+
+- [Full reference](llms-full.txt): all of the above in one file

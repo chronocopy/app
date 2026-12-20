@@ -1,0 +1,94 @@
+//! `purge`: remove matching files from all of this host's history, on request.
+
+use std::{collections::BTreeSet, fs};
+
+use anyhow::Result;
+use schemars::JsonSchema;
+use serde::Serialize;
+
+use super::{Count, maintenance, report, session::Session};
+use crate::domain::{pattern::Selector, refs::StoredFile, types::FileKey};
+
+#[derive(Debug)]
+pub struct Options {
+    pub selector: Selector,
+    pub dry_run: bool,
+    pub break_lock: bool,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PurgeReport {
+    pub dry_run: bool,
+    pub files: Vec<FileKey>,
+    pub snapshots_touched: usize,
+    pub freed: Count,
+    pub warnings: Vec<String>,
+}
+
+report!(PurgeReport => "chronocopy.purge/1");
+
+/// `confirm` sees exactly what would go, and stops the purge by returning an error.
+pub fn run(
+    session: &Session,
+    options: Options,
+    confirm: impl FnOnce(&PurgeReport) -> Result<()>,
+) -> Result<PurgeReport> {
+    let Session { repo, config, .. } = session;
+    let _lock = (!options.dry_run).then(|| repo.lock_for_maintenance(&config.host, options.break_lock)).transpose()?;
+
+    let mut hosts = maintenance::load(repo)?;
+    let mine = hosts.entry(config.host.clone()).or_default();
+    let selector = &options.selector;
+    let mut files = BTreeSet::new();
+    let mut matched = BTreeSet::new();
+    for manifest in mine.manifests() {
+        for entry in manifest.stored().filter(|entry| selector.selects(&entry.key)) {
+            files.insert(entry.key.clone());
+            matched.insert(StoredFile::of(&config.host, entry));
+        }
+    }
+    let snapshots_touched =
+        mine.snapshots.iter().filter(|manifest| manifest.stored().any(|entry| selector.selects(&entry.key))).count();
+    let edited = mine.edit(|manifest| {
+        manifest.files.retain(|entry| !selector.selects(&entry.key));
+        manifest.deleted.retain(|tombstone| !selector.selects(&tombstone.file.key));
+    });
+
+    let stored = repo.stored_files()?;
+    let mut doomed = maintenance::unreferenced(&stored, &maintenance::live(&hosts));
+    // Other leftovers are `cleanup`'s business.
+    doomed.retain(|found| matched.contains(&found.file));
+
+    let report = PurgeReport {
+        dry_run: options.dry_run,
+        snapshots_touched,
+        freed: maintenance::count(&doomed),
+        warnings: still_backed_up(session, &files),
+        files: files.into_iter().collect(),
+    };
+    if !options.dry_run && !report.files.is_empty() {
+        confirm(&report)?;
+        session.interrupt.check()?;
+        edited.save(repo)?;
+        maintenance::remove(repo, &doomed)?;
+    }
+    Ok(report)
+}
+
+fn still_backed_up(session: &Session, files: &BTreeSet<FileKey>) -> Vec<String> {
+    let again = files
+        .iter()
+        .filter(|key| {
+            session.config.sources.iter().any(|source| {
+                source.name == key.source
+                    && source.rules.selects(key.path.as_str())
+                    && fs::symlink_metadata(source.path.join(key.path.as_str())).is_ok_and(|m| m.is_file())
+            })
+        })
+        .count();
+    let these = if again == 1 { "1 file is" } else { &format!("{again} files are") };
+    (again > 0)
+        .then(|| format!("{these} still in a source, so the next backup will copy again what you purge"))
+        .into_iter()
+        .collect()
+}

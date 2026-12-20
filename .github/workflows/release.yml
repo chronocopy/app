@@ -1,0 +1,70 @@
+# Releases when `version` in Cargo.toml is one that has no release yet. Start it by hand to retry.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [Cargo.toml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          release=true
+          if [ "$version" = "0.0.0" ] || gh release view "v$version" >/dev/null 2>&1; then
+            release=false
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Release notes
+        run: scripts/release-notes.sh "$VERSION" > notes.md
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: Build the universal binary
+        run: |
+          scripts/build-universal.sh
+          mkdir dist
+          cp target/universal/chronocopy LICENSE README.md CHANGELOG.md dist/
+      - name: Pack
+        run: |
+          archive="chronocopy-$VERSION-macos-universal.tar.gz"
+          tar -czf "$archive" -C dist chronocopy LICENSE README.md CHANGELOG.md
+          shasum -a 256 "$archive" > "$archive.sha256"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" chronocopy-*.tar.gz chronocopy-*.tar.gz.sha256 \
+            --title "chronocopy $VERSION" --notes-file notes.md --target "$GITHUB_SHA"

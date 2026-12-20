@@ -1,0 +1,396 @@
+//! The text form of each report.
+
+use std::fmt::Write;
+
+use chrono::{DateTime, FixedOffset};
+
+use crate::{
+    commands::{
+        FileInfo, Report,
+        backup::{BackupReport, FileChange},
+        check::CheckReport,
+        cleanup::CleanupReport,
+        config_check::ConfigReport,
+        config_init::ConfigInitReport,
+        history::{ListReport, LsReport, VersionsReport},
+        init::InitReport,
+        purge::PurgeReport,
+        restore::RestoreReport,
+        status::StatusReport,
+    },
+    domain::{size, types::Store},
+    infra::config::default_path,
+};
+
+pub trait Text: Report {
+    fn text(&self) -> String;
+}
+
+/// `writeln!` into a `String`, which cannot fail.
+macro_rules! line {
+    ($out:expr) => {
+        $out.push('\n')
+    };
+    ($out:expr, $($arg:tt)*) => {
+        { let _ = writeln!($out, $($arg)*); }
+    };
+}
+
+/// `12340` as `12,340`.
+pub(super) fn number(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+fn files(count: u64) -> String {
+    format!("{} {}", number(count), if count == 1 { "file" } else { "files" })
+}
+
+fn minute(time: &DateTime<FixedOffset>) -> String {
+    time.format("%Y-%m-%d %H:%M").to_string()
+}
+
+fn current_mark(store: Store) -> &'static str {
+    match store {
+        Store::Object => "",
+        Store::Current => "  (current only)",
+    }
+}
+
+fn file_lines(out: &mut String, list: &[FileInfo]) {
+    for file in list {
+        let size = size::format(file.size);
+        let store = current_mark(file.store);
+        line!(out, "{size:>10}  {}  {}{store}", minute(&file.modified), file.key);
+    }
+}
+
+impl Text for BackupReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        for source in &self.sources {
+            let groups: [(&str, &str, &[FileChange]); 5] = [
+                ("+", "added", &source.added),
+                ("~", "changed", &source.modified),
+                ("-", "deleted", &source.deleted),
+                ("p", "permissions changed", &source.permissions_changed),
+                ("x", "no longer backed up", &source.no_longer_backed_up),
+            ];
+            let counts: Vec<_> = groups
+                .iter()
+                .filter(|(_, _, list)| !list.is_empty())
+                .map(|(_, label, list)| format!("{} {label}", number(list.len() as u64)))
+                .collect();
+            if counts.is_empty() {
+                continue;
+            }
+            line!(out, "{}: {}", source.name, counts.join(", "));
+            if self.dry_run {
+                for (mark, _, list) in groups {
+                    for file in list {
+                        let size = size::format(file.size);
+                        line!(out, "  {mark} {size:>10}  {}{}", file.path, current_mark(file.store));
+                    }
+                }
+            }
+        }
+        let (history, current) = (self.transfer.history, self.transfer.current_only);
+        let verb = if self.dry_run { "To transfer" } else { "Copied" };
+        line!(
+            out,
+            "{verb}: {}, {} (history {}, current only {})",
+            files(history.files + current.files),
+            size::format(history.bytes + current.bytes),
+            size::format(history.bytes),
+            size::format(current.bytes),
+        );
+        match self.snapshot {
+            Some(id) => line!(out, "Snapshot {id} written."),
+            None if !self.dry_run => line!(out, "Nothing changed, no snapshot written."),
+            None => {}
+        }
+        out
+    }
+}
+
+/// A path below the home folder starts with `~`.
+fn short(path: &str) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    match path.strip_prefix(&home) {
+        Some(rest) if !home.is_empty() && rest.starts_with('/') => format!("~{rest}"),
+        _ => path.into(),
+    }
+}
+
+impl Text for StatusReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        let names = self.sources.iter().map(|s| s.name.chars().count()).max().unwrap_or(0).max(5);
+        let paths = self.sources.iter().map(|s| short(&s.path).chars().count()).max().unwrap_or(0);
+        let width = names + paths + 1;
+        line!(out, "{:<w$} {:>9} {:>10}   pending", "Local sources", "files", "size", w = width + 2);
+        for source in &self.sources {
+            let pending = match (source.skipped, source.pending.files) {
+                (true, _) => "skipped".into(),
+                (_, 0) => "none".into(),
+                (_, count) => format!("{}, {}", files(count), size::format(source.pending.bytes)),
+            };
+            line!(
+                out,
+                "  {:<names$} {:<paths$} {:>9} {:>10}   {pending}",
+                source.name,
+                short(&source.path),
+                number(source.local.files),
+                size::format(source.local.bytes),
+            );
+        }
+        let total = self.local_total;
+        line!(out, "  {:<width$} {:>9} {:>10}", "total", number(total.files), size::format(total.bytes));
+        line!(out);
+
+        let nas = &self.nas;
+        line!(out, "NAS  {}  (host {})", nas.repository, nas.host);
+        let row = |out: &mut String, label: &str, value: String| line!(out, "  {label:<30} {value}");
+        let latest = nas.latest_snapshot.map_or_else(|| "none".into(), |t| minute(&t));
+        row(&mut out, "latest snapshot", format!("{latest:<18} {}", size::format(nas.latest_bytes)));
+        for (label, bytes) in [
+            ("older versions (history)", nas.history_bytes),
+            ("deleted files (kept)", nas.deleted_bytes),
+            ("other hosts", nas.other_hosts_bytes),
+            ("repository total", nas.total_bytes),
+            ("NAS free space", nas.free_bytes),
+        ] {
+            row(&mut out, label, format!("{:<18} {}", "", size::format(bytes)));
+        }
+        if let (Some(time), Some(days)) = (&nas.oldest_snapshot, nas.oldest_snapshot_age_days) {
+            row(&mut out, "oldest snapshot", format!("{} ({days} days)", time.format("%Y-%m-%d")));
+        }
+        out
+    }
+}
+
+impl Text for CheckReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        for (label, problems) in [("MISSING", &self.missing), ("DAMAGED", &self.damaged)] {
+            for problem in problems {
+                line!(out, "{label}  {}", problem.stored);
+                for user in &problem.used_by {
+                    line!(out, "         used by {user}");
+                }
+            }
+        }
+        for manifest in &self.unreadable {
+            line!(out, "UNREADABLE  {manifest}");
+        }
+        let how = if self.quick { "existence and size" } else { "content" };
+        let bad = self.missing.len() + self.damaged.len() + self.unreadable.len();
+        let verdict = if bad == 0 { "all good".into() } else { format!("{bad} problems") };
+        let checked = self.checked;
+        line!(out, "Checked {how} of {}, {}: {verdict}.", files(checked.files), size::format(checked.bytes));
+        out
+    }
+}
+
+impl Text for CleanupReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        for id in &self.snapshots_removed {
+            line!(out, "snapshot      {id}");
+        }
+        for file in &self.deleted_files_expired {
+            line!(out, "deleted file  {file}");
+        }
+        let verb = if self.dry_run { "Would remove" } else { "Removed" };
+        line!(
+            out,
+            "{verb} {} snapshots and {} expired deleted files (keeping {} days); {} stored files, {}.",
+            self.snapshots_removed.len(),
+            self.deleted_files_expired.len(),
+            self.keep_days,
+            number(self.freed.files),
+            size::format(self.freed.bytes),
+        );
+        out
+    }
+}
+
+impl Text for PurgeReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        if self.files.is_empty() {
+            line!(out, "No file matches.");
+            return out;
+        }
+        for file in &self.files {
+            line!(out, "{file}");
+        }
+        let verb = if self.dry_run { "Would remove" } else { "Removing" };
+        line!(
+            out,
+            "{verb} {} from {} snapshots, freeing {}.",
+            files(self.files.len() as u64),
+            self.snapshots_touched,
+            size::format(self.freed.bytes),
+        );
+        out
+    }
+}
+
+impl Text for ListReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        if self.snapshots.is_empty() {
+            line!(out, "No snapshots for host {} yet.", self.host);
+            return out;
+        }
+        line!(out, "{:<5} {:<21} {:<17} {:>9} {:>10} {:>10}", "", "snapshot", "local time", "files", "size", "new");
+        for s in &self.snapshots {
+            line!(
+                out,
+                "{:<5} {:<21} {:<17} {:>9} {:>10} {:>10}",
+                s.index,
+                s.id,
+                minute(&s.time),
+                number(s.files as u64),
+                size::format(s.bytes),
+                size::format(s.new_bytes),
+            );
+        }
+        out
+    }
+}
+
+impl Text for LsReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        if let Some(id) = self.snapshot {
+            line!(out, "Snapshot {id}");
+        }
+        for listed in &self.files {
+            let file = &listed.file;
+            let deleted = listed.deleted_at.map(|t| format!("  deleted {}", minute(&t))).unwrap_or_default();
+            let size = size::format(file.size);
+            let store = current_mark(file.store);
+            line!(out, "{size:>10}  {}  {}{store}{deleted}", minute(&file.modified), file.key);
+        }
+        let bytes = self.files.iter().map(|f| f.file.size).sum();
+        line!(out, "{}, {}", files(self.files.len() as u64), size::format(bytes));
+        out
+    }
+}
+
+impl Text for VersionsReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        if self.files.is_empty() {
+            line!(out, "No file matches.");
+        }
+        for versions in &self.files {
+            line!(out, "{}", versions.key);
+            line!(out, "  {:<4} {:<18} {:<20} {:<10} {:<18} hash", "ver", "snapshot", "change", "size", "modified");
+            for row in &versions.rows {
+                let ver = row.ver.map(|n| format!("~{n}")).unwrap_or_default();
+                let change = row.change.label();
+                let details = row.file.as_ref().map(|file| {
+                    let note = match (file.store, row.restorable) {
+                        (Store::Object, _) => "",
+                        (Store::Current, true) => "  current only",
+                        (Store::Current, false) => "  current only, overwritten",
+                    };
+                    let size = size::format(file.size);
+                    format!("{size:<10} {:<18} {}{note}", minute(&file.modified), file.hash.get(..8).unwrap_or(""))
+                });
+                let text = format!("  {ver:<4} {:<18} {change:<20} {}", minute(&row.time), details.unwrap_or_default());
+                line!(out, "{}", text.trim_end());
+            }
+        }
+        out
+    }
+}
+
+impl Text for RestoreReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        if self.dry_run {
+            file_lines(&mut out, &self.files);
+        }
+        let verb = if self.dry_run { "Would restore" } else { "Restored" };
+        line!(out, "{verb} {}, {} into {}.", files(self.files.len() as u64), size::format(self.bytes), self.to);
+        if !self.latest_copy_only.is_empty() {
+            line!(out, "Large files keep no history, so these are their latest copy:");
+            for file in &self.latest_copy_only {
+                line!(out, "  {file}");
+            }
+        }
+        out
+    }
+}
+
+impl Text for InitReport {
+    fn text(&self) -> String {
+        format!("Repository created at {}.\n", self.repository)
+    }
+}
+
+impl Text for ConfigInitReport {
+    fn text(&self) -> String {
+        // The commands that follow need `--config` unless the file is in the usual place.
+        let usual = default_path().is_ok_and(|path| path.display().to_string() == self.path);
+        let config = if usual { String::new() } else { format!(" --config '{}'", self.path) };
+        format!(
+            "Created {}\nNext: set `repo` (or `[smb]`) and the [[source]] folders, then run\n  \
+             chronocopy{config} config check\n  chronocopy{config} init\n",
+            self.path
+        )
+    }
+}
+
+impl Text for ConfigReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        line!(out, "repository  {}", self.repository);
+        line!(out, "host        {}", self.host);
+        for source in &self.sources {
+            line!(out, "source      {}  {}", source.name, source.path);
+            if !source.include.is_empty() {
+                line!(out, "  include   {}", source.include.join("  "));
+            }
+            if !source.exclude.is_empty() {
+                line!(out, "  exclude   {}", source.exclude.join("  "));
+            }
+        }
+        let limits: String = self
+            .limits_by_extension
+            .iter()
+            .map(|(extension, limit)| format!(", .{extension} {}", size::format(*limit)))
+            .collect();
+        line!(out, "large files over {}{limits} keep no history", size::format(self.default_limit));
+        let keep = self.keep_days.map_or_else(|| "not set".into(), |days| format!("{days} days"));
+        line!(out, "retention   {keep}");
+        if self.connected {
+            line!(out, "Connected: the repository is readable and writable.");
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thousands_are_separated() {
+        assert_eq!(number(0), "0");
+        assert_eq!(number(999), "999");
+        assert_eq!(number(12340), "12,340");
+        assert_eq!(number(1_000_000), "1,000,000");
+    }
+}

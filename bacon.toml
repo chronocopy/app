@@ -1,0 +1,7 @@
+# `bacon dev` rebuilds on every save and shows what a backup of the toy sandbox would copy.
+# The other jobs, such as `check`, `test` and `clippy`, are bacon's own.
+
+[jobs.dev]
+command = ["sh", "-c", "scripts/dev-sandbox.sh && cargo run --quiet -- --config target/dev/config.toml diff"]
+need_stdout = true
+allow_warnings = true

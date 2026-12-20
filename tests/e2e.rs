@@ -1,0 +1,446 @@
+//! The binary from the outside: back up, change things, and get everything back.
+
+mod support;
+
+use std::{fs, os::unix::fs::PermissionsExt};
+
+use support::Env;
+
+const SMALL_LIMIT: &str = "[large_files]\ndefault_limit = \"10\"\n";
+
+#[test]
+fn back_up_change_and_restore() {
+    let env = Env::new();
+    env.write("docs/notes.txt", "first");
+    env.write("docs/old.txt", "to be deleted");
+    env.write("dev/app/main.rs", "fn main() {}");
+    env.write("dev/app/node_modules/x.js", "ignored");
+
+    let diff = env.run(&["--json", "diff"]).exits(0).json();
+    assert_eq!(diff["schema"], "chronocopy.diff/1");
+    assert_eq!(diff["transfer"]["history"]["files"], 3);
+    assert_eq!(env.count("objects"), 0, "diff changes nothing");
+
+    env.run(&["backup"]).exits(0);
+    env.write("docs/notes.txt", "second version");
+    env.remove("docs/old.txt");
+    env.write("docs/new.txt", "new");
+    let backup = env.run(&["--json", "backup"]).exits(0).json();
+    let docs = &backup["sources"][0];
+    assert_eq!(docs["added"][0]["path"], "new.txt");
+    assert_eq!(docs["modified"][0]["path"], "notes.txt");
+    assert_eq!(docs["deleted"][0]["path"], "old.txt");
+
+    env.run(&["restore", "--date", "~1", "--to", &env.to("first")]).exits(0);
+    assert_eq!(env.read("first/docs/notes.txt"), "first");
+    assert_eq!(env.read("first/docs/old.txt"), "to be deleted");
+    assert_eq!(env.read("first/dev/app/main.rs"), "fn main() {}");
+    assert!(!env.exists("first/docs/new.txt") && !env.exists("first/dev/app/node_modules"));
+    let modified = |path: &str| fs::metadata(env.path(path)).unwrap().modified().unwrap();
+    assert_eq!(modified("first/dev/app/main.rs"), modified("dev/app/main.rs"));
+
+    env.run(&["restore", "--version", "~1", "--to", &env.to("previous"), "docs/notes.txt"]).exits(0);
+    assert_eq!(env.read("previous/docs/notes.txt"), "first");
+
+    env.run(&["restore", "--deleted", "--to", &env.to("gone")]).exits(0);
+    assert_eq!(env.read("gone/docs/old.txt"), "to be deleted");
+    assert!(!env.exists("gone/docs/notes.txt"));
+
+    let versions = env.run(&["--json", "versions", "docs"]).exits(0).json();
+    let changes = |file: usize| -> Vec<String> {
+        versions["files"][file]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["change"].as_str().unwrap().into())
+            .collect()
+    };
+    assert_eq!(changes(1), ["added", "modified"]);
+    assert_eq!(changes(2), ["added", "deleted"]);
+
+    let list = env.run(&["--json", "list"]).exits(0).json();
+    assert_eq!(list["snapshots"].as_array().unwrap().len(), 2);
+    assert_eq!(list["snapshots"][1]["index"], "~0");
+    assert_eq!(list["snapshots"][1]["new_bytes"], "second version".len() + "new".len());
+    assert!(env.run(&["ls", "--deleted"]).exits(0).out.contains("docs/old.txt"));
+    assert!(env.run(&["status"]).exits(0).out.contains("deleted files (kept)"));
+    env.run(&["check"]).exits(0);
+}
+
+#[test]
+fn only_real_changes_write_a_snapshot_and_identical_content_is_stored_once() {
+    let env = Env::new();
+    env.write("docs/a.txt", "same content");
+    env.write("dev/b.txt", "same content");
+    env.run(&["backup"]).exits(0);
+    assert_eq!(env.count("objects"), 1);
+    assert!(env.run(&["backup"]).exits(0).out.contains("no snapshot"));
+    assert_eq!(env.count("snapshots"), 1);
+
+    // Touched only: recorded, so it is not hashed again, but not reported as a change.
+    env.write("docs/a.txt", "same content");
+    let backup = env.run(&["--json", "backup"]).exits(0).json();
+    assert_eq!(backup["sources"].as_array().unwrap().len(), 0);
+    assert_eq!(env.count("snapshots"), 2);
+    assert_eq!(env.count("objects"), 1);
+    assert_eq!(env.count("tmp"), 0);
+}
+
+#[test]
+fn a_stale_inventory_gives_way_to_the_newest_snapshot() {
+    let env = Env::new();
+    env.write("docs/a.txt", "a");
+    env.run(&["backup"]).exits(0);
+    let inventory = env.repo().join("inventory/testmac.json.zst");
+    let stale = fs::read(&inventory).unwrap();
+    env.write("docs/b.txt", "b");
+    env.run(&["backup"]).exits(0);
+    fs::write(&inventory, stale).unwrap();
+    assert!(env.run(&["backup"]).exits(0).out.contains("no snapshot"));
+}
+
+#[test]
+fn names_with_spaces_accents_and_colons_survive() {
+    let env = Env::new();
+    env.configure(SMALL_LIMIT);
+    let small = "docs/Árvíztűrő mappa/12:30 jegyzet.txt";
+    let large = "docs/Árvíztűrő mappa/nagy fájl [1].bin";
+    env.write(small, "kicsi");
+    env.write(large, "ez egy nagy fájl");
+    env.run(&["backup"]).exits(0);
+    env.run(&["cleanup", "--keep-days", "1", "--yes"]).exits(0);
+    env.run(&["check"]).exits(0);
+    env.run(&["restore", "--date", "latest", "--to", &env.to("out")]).exits(0);
+    assert_eq!(env.read(&small.replacen("docs", "out/docs", 1)), "kicsi");
+    assert_eq!(env.read(&large.replacen("docs", "out/docs", 1)), "ez egy nagy fájl");
+}
+
+#[test]
+fn permissions_are_backed_up_and_restored() {
+    let env = Env::new();
+    env.configure(SMALL_LIMIT);
+    env.write("dev/run.sh", "#!/bin/sh");
+    env.write("dev/key", "a large secret key");
+    let chmod = |path: &str, mode| fs::set_permissions(env.path(path), fs::Permissions::from_mode(mode)).unwrap();
+    let mode = |path: &str| fs::metadata(env.path(path)).unwrap().permissions().mode() & 0o7777;
+    chmod("dev/run.sh", 0o644);
+    chmod("dev/key", 0o600);
+    env.run(&["backup"]).exits(0);
+
+    chmod("dev/run.sh", 0o755);
+    let diff = env.run(&["diff"]).exits(0);
+    assert!(diff.out.contains("1 permissions changed"), "{}", diff.out);
+    let backup = env.run(&["--json", "backup"]).exits(0).json();
+    assert_eq!(backup["sources"][0]["permissions_changed"][0]["path"], "run.sh");
+    assert_eq!(backup["transfer"]["history"]["files"], 0);
+    assert_eq!(env.count("snapshots"), 2);
+    assert!(env.run(&["backup"]).exits(0).out.contains("no snapshot"));
+
+    env.run(&["restore", "--date", "latest", "--to", &env.to("new")]).exits(0);
+    assert_eq!((mode("new/dev/run.sh"), mode("new/dev/key")), (0o755, 0o600));
+    env.run(&["restore", "--date", "~1", "--to", &env.to("old")]).exits(0);
+    assert_eq!(mode("old/dev/run.sh"), 0o644);
+
+    // A read-only file can be restored again over its earlier restore.
+    chmod("dev/run.sh", 0o444);
+    env.run(&["backup"]).exits(0);
+    for _ in 0..2 {
+        env.run(&["restore", "--date", "latest", "--overwrite", "--to", &env.to("ro")]).exits(0);
+        assert_eq!(mode("ro/dev/run.sh"), 0o444);
+    }
+}
+
+#[test]
+fn large_files_keep_one_current_copy() {
+    let env = Env::new();
+    env.configure(SMALL_LIMIT);
+    env.write("docs/big.bin", "large content one");
+    env.run(&["backup"]).exits(0);
+    env.write("docs/big.bin", "large content, second");
+    env.run(&["backup"]).exits(0);
+    assert_eq!(env.count("objects"), 0);
+    assert_eq!(env.read("nas/repo/current/testmac/docs/big.bin"), "large content, second");
+
+    let restore = env.run(&["--json", "restore", "--date", "~1", "--to", &env.to("out")]).exits(0).json();
+    assert_eq!(restore["latest_copy_only"][0]["path"], "big.bin");
+    assert_eq!(env.read("out/docs/big.bin"), "large content, second");
+    let error = env.run(&["restore", "--version", "~1", "--to", &env.to("v1"), "docs/big.bin"]).exits(1);
+    assert!(error.err.contains("only their newest copy"), "{}", error.err);
+
+    // A changed limit moves unchanged files between the two stores.
+    env.configure("");
+    env.run(&["backup"]).exits(0);
+    assert_eq!(env.count("objects"), 1);
+    env.run(&["check"]).exits(0);
+}
+
+#[test]
+fn a_missing_or_emptied_source_is_never_a_deletion() {
+    let env = Env::new();
+    env.write("docs/a.txt", "a");
+    env.write("dev/b.txt", "b");
+    env.run(&["backup"]).exits(0);
+
+    fs::remove_dir_all(env.path("docs")).unwrap();
+    env.write("dev/c.txt", "c");
+    let backup = env.run(&["--json", "backup"]).exits(2).json();
+    assert!(backup["warnings"][0].as_str().unwrap().contains("docs"));
+    fs::create_dir(env.path("docs")).unwrap();
+    env.run(&["backup"]).exits(2);
+    env.run(&["backup", "--strict"]).exits(1);
+
+    let ls = env.run(&["--json", "ls"]).exits(0).json();
+    assert_eq!(ls["files"].as_array().unwrap().len(), 3);
+    assert!(env.run(&["--json", "ls", "--deleted"]).exits(0).json()["files"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn an_unreadable_folder_keeps_its_last_backup() {
+    let env = Env::new();
+    env.write("docs/locked/a.txt", "a");
+    env.write("docs/b.txt", "b");
+    env.run(&["backup"]).exits(0);
+    let chmod = |mode| fs::set_permissions(env.path("docs/locked"), fs::Permissions::from_mode(mode)).unwrap();
+    chmod(0o000);
+    let run = env.run(&["--json", "backup"]);
+    chmod(0o700);
+    assert!(run.exits(2).json()["sources"].as_array().unwrap().is_empty());
+    assert_eq!(env.run(&["--json", "ls"]).json()["files"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn excluding_a_file_is_not_deleting_it() {
+    let env = Env::new();
+    env.write("docs/keep.txt", "k");
+    env.write("docs/skip.log", "s");
+    env.run(&["backup"]).exits(0);
+    env.configure("[retention]\nkeep_days = 30\n");
+    let excluded =
+        fs::read_to_string(env.path("config.toml")).unwrap().replace("repo =", "exclude = [\"*.log\"]\nrepo =");
+    fs::write(env.path("config.toml"), excluded).unwrap();
+    let backup = env.run(&["--json", "backup"]).exits(0).json();
+    assert_eq!(backup["sources"][0]["no_longer_backed_up"][0]["path"], "skip.log");
+    assert!(env.run(&["--json", "ls", "--deleted"]).json()["files"].as_array().unwrap().is_empty());
+    let versions = env.run(&["versions", "docs/skip.log"]).exits(0).out;
+    assert!(versions.contains("no longer backed up"), "{versions}");
+}
+
+#[test]
+fn purge_needs_confirmation_and_spares_other_hosts() {
+    let env = Env::new();
+    env.write("docs/secret.txt", "shared secret");
+    env.write("docs/mine.log", "only mine");
+    env.configure_as("other", "");
+    env.run(&["backup"]).exits(0);
+    env.configure_as("testmac", "");
+    env.run(&["backup"]).exits(0);
+
+    let preview = env.run(&["--json", "purge", "--dry-run", "docs"]).exits(2).json();
+    assert_eq!(preview["files"].as_array().unwrap().len(), 2);
+    // The other host still has the same two files.
+    assert_eq!(preview["freed"]["files"], 0);
+    env.run(&["purge", "docs"]).exits(4);
+    assert_eq!(env.run(&["--json", "ls"]).json()["files"].as_array().unwrap().len(), 2);
+
+    let purged = env.run(&["purge", "--yes", "docs/**/*.log"]).exits(2);
+    assert!(purged.err.contains("will copy again"), "{}", purged.err);
+    env.configure_as("other", "");
+    env.run(&["purge", "--yes", "docs/**/*.log"]).exits(2);
+    assert_eq!(env.count("objects"), 1, "the purged content is gone once no host refers to it");
+    env.run(&["check"]).exits(0);
+}
+
+#[test]
+fn check_finds_damage() {
+    let env = Env::new();
+    env.configure(SMALL_LIMIT);
+    env.write("docs/a.txt", "small");
+    env.write("docs/big.bin", "a large file here");
+    env.run(&["backup"]).exits(0);
+
+    // What an interrupted run leaves behind: a newer copy than the snapshot knows.
+    env.write("nas/repo/current/testmac/docs/big.bin", "replaced later, longer");
+    let check = env.run(&["--json", "check"]).exits(2).json();
+    assert!(check["warnings"][0].as_str().unwrap().contains("newer"));
+
+    let object = walkdir::WalkDir::new(env.repo().join("objects"))
+        .into_iter()
+        .map(Result::unwrap)
+        .find(|entry| entry.file_type().is_file())
+        .unwrap();
+    fs::write(object.path(), "SMALL").unwrap();
+    env.run(&["check", "--quick"]).exits(2);
+    let check = env.run(&["--json", "check"]).exits(3).json();
+    assert_eq!(check["damaged"][0]["used_by"][0], "testmac: docs/a.txt");
+    fs::remove_file(object.path()).unwrap();
+    env.run(&["check", "--quick"]).exits(3);
+}
+
+#[test]
+fn rehash_replaces_a_deleted_bad_file() {
+    let env = Env::new();
+    env.configure(SMALL_LIMIT);
+    env.write("docs/a.txt", "small");
+    env.write("docs/big.bin", "a large file here");
+    env.run(&["backup"]).exits(0);
+    fs::remove_dir_all(env.repo().join("objects")).unwrap();
+    fs::remove_dir_all(env.repo().join("current")).unwrap();
+    env.run(&["check"]).exits(3);
+    env.run(&["backup", "--rehash"]).exits(0);
+    env.run(&["check"]).exits(0);
+}
+
+#[test]
+fn progress_goes_to_stderr_and_leaves_the_report_alone() {
+    let env = Env::new();
+    env.configure(SMALL_LIMIT);
+    env.write("docs/a.txt", "small");
+    env.write("docs/twin.txt", "small");
+    env.write("docs/big.bin", &"large ".repeat(500_000));
+
+    let dry = env.run(&["backup", "--dry-run", "--progress"]).exits(0);
+    assert!(dry.err.is_empty(), "{}", dry.err);
+    let backup = env.run(&["--json", "backup", "--progress"]).exits(0);
+    assert_eq!(backup.json()["schema"], "chronocopy.backup/1");
+    assert!(backup.err.contains("Scanning sources"), "{}", backup.err);
+    assert!(backup.err.contains("docs/twin.txt  (already stored)"), "{}", backup.err);
+    assert!(backup.err.contains("[100%]"), "{}", backup.err);
+    // A pipe gets whole lines only, without the live line or its escape codes.
+    assert!(!backup.err.contains(['\r', '\x1b']));
+
+    for check in [&["check"][..], &["--json", "check"], &["check", "--quick"]] {
+        let plain = env.run(check).exits(0);
+        let shown = env.run(&[check, &["--progress"]].concat()).exits(0);
+        assert_eq!(shown.out, plain.out);
+        assert!(shown.err.contains("[100%]") && shown.err.contains("testmac: docs/big.bin"), "{}", shown.err);
+    }
+
+    let restore = |to: &str, extra: &[&str]| {
+        let to = env.to(to);
+        env.run(&[&["restore", "--date", "latest", "--to", &to][..], extra].concat())
+    };
+    let plain = restore("plain", &[]).exits(0);
+    let shown = restore("shown", &["--progress"]).exits(0);
+    assert_eq!(shown.out.replace("shown", "plain"), plain.out);
+    assert!(shown.err.contains("[100%]") && shown.err.contains("docs/a.txt"), "{}", shown.err);
+    // Skipped files still count, so the percentage ends where it should.
+    let again = restore("shown", &["--progress"]).exits(2);
+    assert!(again.err.contains("docs/a.txt  (skipped)") && again.err.contains("[100%]"), "{}", again.err);
+}
+
+#[test]
+fn restore_stays_in_its_target() {
+    let env = Env::new();
+    env.write("docs/a.txt", "original");
+    env.write("docs/sub/b.txt", "b");
+    env.run(&["backup"]).exits(0);
+    env.write("docs/a.txt", "changed since");
+
+    let inside = env.run(&["restore", "--date", "latest", "--to", &env.to("docs/restored")]).exits(1);
+    assert!(inside.err.contains("source docs"), "{}", inside.err);
+    env.run(&["restore", "--date", "latest", "--to", &env.to("nas/repo/x")]).exits(1);
+    // `<to>/docs` would be the source itself.
+    env.run(&["restore", "--date", "latest", "--overwrite", "--to", &env.to("")]).exits(1);
+    assert_eq!(env.read("docs/a.txt"), "changed since");
+
+    let out = env.to("out");
+    env.write("out/docs/a.txt", "already here");
+    std::os::unix::fs::symlink(env.path("dev"), env.path("out/docs/sub")).unwrap();
+    env.run(&["restore", "--date", "latest", "--to", &out]).exits(2);
+    assert_eq!(env.read("out/docs/a.txt"), "already here");
+    assert!(!env.exists("dev/b.txt"), "a symlink in the target is not followed");
+    env.run(&["restore", "--date", "latest", "--overwrite", "--to", &out, "docs/a.txt"]).exits(0);
+    assert_eq!(env.read("out/docs/a.txt"), "original");
+
+    let dry = env.run(&["restore", "--date", "latest", "--dry-run", "--to", &env.to("dry")]).exits(0);
+    assert!(dry.out.contains("Would restore 2 files"), "{}", dry.out);
+    assert!(!env.exists("dry"));
+}
+
+#[test]
+fn errors_say_what_to_do_and_use_the_documented_exit_codes() {
+    let env = Env::new();
+    env.write("docs/a.txt", "a");
+
+    let usage = env.run(&["restore"]).exits(1);
+    assert!(usage.err.contains("--to"));
+    assert_eq!(env.run(&["--json", "frobnicate"]).exits(1).json()["code"], "usage");
+    env.run(&["restore", "--to", &env.to("o")]).exits(1);
+    env.run(&["cleanup", "--yes"]).exits(1);
+    env.run(&["cleanup", "--keep-days", "1"]).exits(4);
+    env.run(&["--version"]).exits(0);
+
+    let lock = "{\"host\":\"testmac\",\"pid\":1,\"started_at\":\"2026-12-20T00:00:00Z\"}";
+    env.write("nas/repo/locks/testmac.lock", lock);
+    let locked = env.run(&["--json", "backup"]).exits(1).json();
+    assert_eq!(locked["code"], "locked");
+    assert!(locked["hint"].as_str().unwrap().contains("--break-lock"));
+    env.run(&["diff"]).exits(0);
+    env.run(&["backup", "--break-lock"]).exits(0);
+    env.run(&["backup"]).exits(0);
+
+    fs::remove_file(env.repo().join("repo.toml")).unwrap();
+    let missing = env.run(&["--json", "backup"]).exits(1).json();
+    assert_eq!(missing["code"], "repository");
+}
+
+#[test]
+fn config_init_writes_a_starter_and_never_overwrites() {
+    let env = Env::new();
+    let path = env.path("new/place/config.toml");
+
+    let missing = env.run_with(&path, &["--json", "backup"]).exits(1).json();
+    assert!(missing["hint"].as_str().unwrap().contains("config init"), "{missing}");
+
+    let created = env.run_with(&path, &["config", "init"]).exits(0);
+    assert!(created.out.contains("config check") && created.out.contains("--config"), "{}", created.out);
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(fs::read_to_string(&path).unwrap().contains("\nhost = \""));
+    env.run_with(&path, &["config", "check"]).exits(0);
+
+    fs::write(&path, "mine").unwrap();
+    let again = env.run_with(&path, &["config", "init"]).exits(1);
+    assert!(again.err.contains("already exists"), "{}", again.err);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+
+    let json = env.run_with(&env.path("other.toml"), &["--json", "config", "init"]).exits(0).json();
+    assert_eq!(json["schema"], "chronocopy.config-init/1");
+}
+
+#[test]
+fn init_never_creates_a_missing_parent() {
+    let env = Env::new();
+    env.run(&["init"]).exits(1);
+    fs::remove_dir_all(env.path("nas")).unwrap();
+    // As with an unmounted share: nothing may appear on the local disk.
+    env.run(&["init"]).exits(1);
+    assert!(!env.exists("nas"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_unreachable_share_fails_cleanly_without_showing_the_password() {
+    use std::net::TcpListener;
+
+    // Accepts connections and hangs up, so that NetFS itself is called and fails.
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    std::thread::spawn(move || server.incoming().for_each(drop));
+
+    let env = Env::new();
+    for host in [format!("127.0.0.1:{port}"), "127.0.0.1:1".into()] {
+        let smb = format!(
+            "[smb]\nhost = {host:?}\nshare = \"backup\"\nuser = \"tester\"\npassword = \"not-a-real-pw\"\n\
+             mount_point = {:?}\nconnect_timeout = \"5s\"\nretries = 0\n",
+            env.to("mnt")
+        );
+        env.configure(&smb);
+        let text = env.read("config.toml");
+        let without_repo: Vec<_> = text.lines().filter(|line| !line.starts_with("repo =")).collect();
+        env.write("config.toml", &without_repo.join("\n"));
+
+        let run = env.run(&["--json", "backup"]).exits(1);
+        assert_eq!(run.json()["code"], "unreachable", "{}{}", run.out, run.err);
+        assert!(!format!("{}{}", run.out, run.err).contains("not-a-real-pw"));
+    }
+}

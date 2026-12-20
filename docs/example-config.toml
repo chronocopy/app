@@ -1,0 +1,35 @@
+# A folder that is already mounted. To let chronocopy mount the share, remove this line
+# and use the [smb] section below instead.
+repo = "/Volumes/backup/chronocopy"
+# host = "my-mac"   # set this: the machine's own host name can change with the network
+
+exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
+
+[[source]]
+name = "dev"
+path = "~/Development"
+exclude = ["**/node_modules/**", "**/target/**", "**/.venv/**"]
+
+[[source]]
+name = "docs"
+path = "~/Documents"
+include = ["**"]   # optional; default is everything
+
+[large_files]
+default_limit = "100MB"   # larger files keep one current copy, without history
+[large_files.by_extension]
+mov = "50MB"
+dmg = "0"                 # never keep history
+iso = "0"
+
+[retention]
+keep_days = 90            # default for `cleanup`
+
+# [smb]
+# host = "nas.local"
+# share = "backup"
+# user = "me"
+# password = "plain-text-password"   # the file must then be chmod 600
+# path = "chronocopy"                # folder inside the share
+# connect_timeout = "30s"
+# retries = 3

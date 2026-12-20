@@ -1,0 +1,274 @@
+//! `list`, `ls` and `versions`: reading what the snapshots hold.
+
+use std::collections::BTreeSet;
+
+use anyhow::Result;
+use chrono::{DateTime, FixedOffset, Local};
+use schemars::JsonSchema;
+use serde::Serialize;
+
+use super::{FileInfo, local_time, report, session::Session};
+use crate::domain::{
+    dates::DateSpec,
+    history::{Event, History, Version, histories},
+    manifest::Manifest,
+    pattern::Selector,
+    types::{FileKey, SnapshotId},
+};
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SnapshotInfo {
+    pub id: SnapshotId,
+    pub time: DateTime<FixedOffset>,
+    /// `~0` is the newest.
+    pub index: String,
+    pub files: usize,
+    pub bytes: u64,
+    /// Content that the snapshot before did not have.
+    pub new_bytes: u64,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ListReport {
+    pub host: String,
+    /// Oldest first.
+    pub snapshots: Vec<SnapshotInfo>,
+    pub warnings: Vec<String>,
+}
+
+pub fn list(session: &Session) -> Result<ListReport> {
+    let manifests = session.repo.manifests(&session.config.host)?;
+    let mut seen = BTreeSet::new();
+    let snapshots = manifests
+        .iter()
+        .enumerate()
+        .map(|(i, manifest)| {
+            let now: BTreeSet<_> = manifest.stored().map(|entry| entry.hash).collect();
+            let mut counted = BTreeSet::new();
+            let new_bytes = manifest
+                .files
+                .iter()
+                .filter(|entry| !seen.contains(&entry.hash) && counted.insert(entry.hash))
+                .map(|entry| entry.size)
+                .sum();
+            seen = now;
+            SnapshotInfo {
+                id: manifest.id,
+                time: local_time(manifest.id.time()),
+                index: format!("~{}", manifests.len() - 1 - i),
+                files: manifest.files.len(),
+                bytes: manifest.total_size(),
+                new_bytes,
+            }
+        })
+        .collect();
+    Ok(ListReport { host: session.config.host.to_string(), snapshots, warnings: vec![] })
+}
+
+/// Picks `~back` of each file. Returns the picks and what has to be said about the rest.
+pub fn pick_versions(manifests: &[Manifest], selector: &Selector, back: usize) -> Picks {
+    let mut picks = Picks::default();
+    for (key, history) in histories(manifests, selector) {
+        match history.versions().into_iter().nth(back) {
+            None => picks.too_few.push(key),
+            Some(version) if version.restorable => picks.found.push(version),
+            Some(_) => picks.current_only.push(key),
+        }
+    }
+    picks
+}
+
+#[derive(Debug, Default)]
+pub struct Picks {
+    pub found: Vec<Version>,
+    pub too_few: Vec<FileKey>,
+    /// Large files, whose older content was overwritten.
+    pub current_only: Vec<FileKey>,
+}
+
+impl Picks {
+    pub fn warnings(&self, back: usize) -> Vec<String> {
+        let name = |keys: &[FileKey]| keys.iter().map(FileKey::to_string).collect::<Vec<_>>().join(", ");
+        let too_few = (!self.too_few.is_empty())
+            .then(|| format!("skipped, there is no version ~{back} of {}", name(&self.too_few)));
+        let current_only = (!self.current_only.is_empty()).then(|| {
+            format!(
+                "skipped, large files keep only their newest copy, so ~{back} is gone: {}",
+                name(&self.current_only)
+            )
+        });
+        too_few.into_iter().chain(current_only).collect()
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct LsOptions {
+    pub date: Option<DateSpec>,
+    pub version: Option<usize>,
+    pub deleted: bool,
+    pub selector: Selector,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LsFile {
+    #[serde(flatten)]
+    pub file: FileInfo,
+    /// Only with `--deleted`.
+    pub deleted_at: Option<DateTime<FixedOffset>>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LsReport {
+    /// Absent with `--version`, where each file has its own.
+    pub snapshot: Option<SnapshotId>,
+    pub files: Vec<LsFile>,
+    pub warnings: Vec<String>,
+}
+
+/// The snapshot a date means, or the newest one.
+pub fn resolve(session: &Session, date: Option<&DateSpec>) -> Result<Manifest> {
+    let ids = session.repo.snapshot_ids(&session.config.host)?;
+    let id = date.unwrap_or(&DateSpec::Back(0)).resolve(&ids, &Local)?;
+    session.repo.load(&session.config.host, id)
+}
+
+pub fn ls(session: &Session, options: &LsOptions) -> Result<LsReport> {
+    let listed = |file: FileInfo| LsFile { file, deleted_at: None };
+    if let Some(back) = options.version {
+        let manifests = session.repo.manifests(&session.config.host)?;
+        let picks = pick_versions(&manifests, &options.selector, back);
+        let warnings = picks.warnings(back);
+        let files = picks.found.iter().map(|version| listed((&version.entry).into())).collect();
+        return Ok(LsReport { snapshot: None, files, warnings });
+    }
+    let manifest = resolve(session, options.date.as_ref())?;
+    let selector = &options.selector;
+    let files = if options.deleted {
+        manifest
+            .deleted
+            .iter()
+            .filter(|t| selector.selects(&t.file.key))
+            .map(|t| LsFile { file: (&t.file).into(), deleted_at: Some(local_time(t.deleted_at)) })
+            .collect()
+    } else {
+        manifest.files.iter().filter(|e| selector.selects(&e.key)).map(|e| listed(e.into())).collect()
+    };
+    Ok(LsReport { snapshot: Some(manifest.id), files, warnings: vec![] })
+}
+
+#[derive(Debug, Default)]
+pub struct VersionsOptions {
+    pub selector: Selector,
+    /// Also show snapshots where nothing changed.
+    pub all: bool,
+    pub since: Option<DateSpec>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct VersionRow {
+    /// The `~N` that `restore --version` takes; absent once the file is gone.
+    pub ver: Option<usize>,
+    pub snapshot: SnapshotId,
+    pub time: DateTime<FixedOffset>,
+    pub change: Event,
+    /// Absent once the file is gone.
+    pub file: Option<FileInfo>,
+    /// False for an overwritten version of a large file.
+    pub restorable: bool,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct FileVersions {
+    #[serde(flatten)]
+    pub key: FileKey,
+    /// Oldest first.
+    pub rows: Vec<VersionRow>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct VersionsReport {
+    pub files: Vec<FileVersions>,
+    pub warnings: Vec<String>,
+}
+
+fn rows(history: History) -> Vec<VersionRow> {
+    let versions = history.versions();
+    // Rows run oldest first, so the numbers count down each time the content changes.
+    let mut number = versions.len();
+    history
+        .rows
+        .into_iter()
+        .map(|row| {
+            if let Some(entry) = &row.entry
+                && versions.get(number).is_none_or(|v| v.entry.hash != entry.hash)
+            {
+                number = number.saturating_sub(1);
+            }
+            let version = row.entry.as_ref().and_then(|_| versions.get(number));
+            VersionRow {
+                ver: version.map(|_| number),
+                snapshot: row.snapshot,
+                time: local_time(row.snapshot.time()),
+                change: row.event,
+                restorable: version.is_some_and(|v| v.restorable),
+                file: row.entry.as_ref().map(FileInfo::from),
+            }
+        })
+        .collect()
+}
+
+pub fn versions(session: &Session, options: &VersionsOptions) -> Result<VersionsReport> {
+    let manifests = session.repo.manifests(&session.config.host)?;
+    let ids: Vec<_> = manifests.iter().map(|m| m.id).collect();
+    let since = options.since.as_ref().map(|date| date.start(&ids, &Local)).transpose()?;
+    let files = histories(&manifests, &options.selector)
+        .into_iter()
+        .map(|(key, history)| {
+            let mut rows = rows(history);
+            rows.retain(|row| {
+                (options.all || row.change != Event::Unchanged)
+                    && since.is_none_or(|since| row.snapshot.time() >= since)
+            });
+            FileVersions { key, rows }
+        })
+        .filter(|file| !file.rows.is_empty())
+        .collect();
+    Ok(VersionsReport { files, warnings: vec![] })
+}
+
+report!(ListReport => "chronocopy.list/1", LsReport => "chronocopy.ls/1", VersionsReport => "chronocopy.versions/1");
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::domain::{
+        manifest::FileEntry,
+        types::{HostName, RelPath, SourceName, Store},
+    };
+
+    #[test]
+    fn rows_carry_the_number_that_restore_takes() {
+        let key = FileKey::new(SourceName::parse("a").unwrap(), RelPath::parse("f").unwrap());
+        let mut id = SnapshotId::at(Utc::now());
+        let manifests: Vec<_> = ["1", "1", "2", "3", "3"]
+            .iter()
+            .map(|content| {
+                id = id.next();
+                let entry = FileEntry {
+                    key: key.clone(),
+                    size: 1,
+                    mtime: 0,
+                    mode: None,
+                    hash: blake3::hash(content.as_bytes()).into(),
+                    store: Store::Object,
+                };
+                Manifest::new(HostName::parse("h").unwrap(), id, vec![], vec![entry], vec![])
+            })
+            .collect();
+        let history = histories(&manifests, &Selector::default()).remove(&key).unwrap();
+        let numbers: Vec<_> = rows(history).iter().map(|row| row.ver).collect();
+        assert_eq!(numbers, [Some(2), Some(2), Some(1), Some(0), Some(0)]);
+    }
+}
