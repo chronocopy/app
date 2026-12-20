@@ -22,7 +22,7 @@ use self::{
 };
 use crate::{
     commands::{
-        backup, check, cleanup, config_check, config_init, history, init,
+        backup, check, cleanup, config_check, config_evaluate, config_init, history, init,
         progress::Progress,
         ps, purge, restore, schedule,
         session::{Link, Session},
@@ -222,6 +222,9 @@ fn dispatch(cli: Cli) -> Result<u8> {
     if let Command::Schedule(ScheduleCommand::Uninstall) = command {
         return Ok(emit(&schedule::uninstall()?, json));
     }
+    if let Command::Schedule(ScheduleCommand::Status) = command {
+        return Ok(emit(&schedule::status()?, json));
+    }
     // Lists what runs here even without a config, so it loads it itself.
     if let Command::Ps = command {
         let config = Config::load(&path).inspect(|config| warn(config.warning.clone()));
@@ -297,10 +300,11 @@ fn dispatch(cli: Cli) -> Result<u8> {
             let Context { config, no_mount, interrupt, .. } = &context;
             emit(&config_check::run(config, connect, *no_mount, interrupt)?, json)
         }
+        Command::Config(ConfigCommand::Evaluate) => emit(&config_evaluate::run(&context.config), json),
         Command::LlmGuide
         | Command::Help { .. }
         | Command::Ps
         | Command::Config(ConfigCommand::Init)
-        | Command::Schedule(ScheduleCommand::Uninstall) => 0,
+        | Command::Schedule(ScheduleCommand::Uninstall | ScheduleCommand::Status) => 0,
     })
 }

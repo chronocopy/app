@@ -145,6 +145,10 @@ sense:
 chronocopy config check
 ```
 
+To see which files your `include`, `exclude` and `.gitignore` rules actually select, and how large they
+are, run `chronocopy config evaluate`. It lists every file the next backup would look at, also the ones
+that have not changed, and it works without the NAS.
+
 ### 3. Create the repository
 
 Once the check passes, create the repository. You only have to do this one time.
@@ -227,6 +231,25 @@ again if you move either of them. To stop the automatic backups, run:
 ```bash
 chronocopy schedule uninstall
 ```
+
+To check that it is in place, run `chronocopy schedule status`. It says whether the agent file exists and
+whether launchd has it loaded, and `chronocopy status` shows the same on its last line.
+
+#### macOS asks for permission
+
+The first scheduled run makes macOS ask whether chronocopy may use the network volume and each protected
+folder in your config, such as Documents and Desktop. Click **Allow** on each; macOS remembers it. A
+new version of the program is asked once again.
+
+If the questions come back on every run, the program has no proper signature (this is the case for a
+build you made yourself). `schedule install` warns about that, and this fixes it:
+
+```bash
+codesign --force --sign - --identifier com.chronocopy.cli "$(command -v chronocopy)"
+```
+
+To avoid the questions altogether, add the program under System Settings → Privacy & Security → Full
+Disk Access (the `+` button). A permission you gave to Terminal does not apply to scheduled runs.
 
 ## Get files back
 

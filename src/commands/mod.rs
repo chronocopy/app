@@ -4,6 +4,7 @@ pub mod backup;
 pub mod check;
 pub mod cleanup;
 pub mod config_check;
+pub mod config_evaluate;
 pub mod config_init;
 pub mod history;
 pub mod init;

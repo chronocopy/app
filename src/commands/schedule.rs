@@ -1,4 +1,4 @@
-//! `schedule install` and `schedule uninstall`: run `backup` from a launchd agent.
+//! `schedule install`, `schedule uninstall` and `schedule status`: run `backup` from a launchd agent.
 
 use std::path::{Path, PathBuf};
 
@@ -44,9 +44,28 @@ pub struct ScheduleUninstallReport {
     pub warnings: Vec<String>,
 }
 
+/// What launchd and the disk say about the agent.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Scheduler {
+    /// The agent file.
+    pub plist: String,
+    /// The agent file exists.
+    pub installed: bool,
+    /// launchd has the agent loaded, so it will run.
+    pub loaded: bool,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ScheduleStatusReport {
+    #[serde(flatten)]
+    pub scheduler: Scheduler,
+    pub warnings: Vec<String>,
+}
+
 report!(
     ScheduleInstallReport => "chronocopy.schedule-install/1",
-    ScheduleUninstallReport => "chronocopy.schedule-uninstall/1"
+    ScheduleUninstallReport => "chronocopy.schedule-uninstall/1",
+    ScheduleStatusReport => "chronocopy.schedule-status/1"
 );
 
 fn text(path: &Path) -> Result<String> {
@@ -74,7 +93,7 @@ pub fn install(options: &Options) -> Result<ScheduleInstallReport> {
         log,
         every_hours: options.every.hours(),
         agent,
-        warnings: vec![],
+        warnings: launchd::signature_warning(&program).into_iter().collect(),
     })
 }
 
@@ -82,4 +101,20 @@ pub fn uninstall() -> Result<ScheduleUninstallReport> {
     let paths = launchd::paths()?;
     let removed = launchd::uninstall(&paths)?;
     Ok(ScheduleUninstallReport { plist: text(&paths.plist)?, removed, warnings: vec![] })
+}
+
+/// The agent file and launchd's view of it. If `launchctl` cannot be asked, the agent counts as not
+/// loaded and a warning says why: this must not stop `status`.
+pub fn scheduler() -> Result<(Scheduler, Option<String>)> {
+    let paths = launchd::paths()?;
+    let (loaded, warning) = match launchd::loaded() {
+        Ok(loaded) => (loaded, None),
+        Err(error) => (false, Some(format!("cannot tell whether the scheduled backup is loaded: {error:#}"))),
+    };
+    Ok((Scheduler { plist: text(&paths.plist)?, installed: paths.plist.exists(), loaded }, warning))
+}
+
+pub fn status() -> Result<ScheduleStatusReport> {
+    let (scheduler, warning) = scheduler()?;
+    Ok(ScheduleStatusReport { scheduler, warnings: warning.into_iter().collect() })
 }

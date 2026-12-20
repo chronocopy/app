@@ -113,6 +113,8 @@ keep_days = 90                    # default for `cleanup`; --keep-days overrides
 
 `chronocopy config check` validates the file and prints the resolved sources and patterns.
 
+`chronocopy config evaluate` shows what those rules select on disk right now: every file the next backup would look at, per source, with its size, a mark on large files that keep only a current copy, and totals per source and overall. It runs the same scan as `backup` and `diff` (`infra::scan`, with the same `.gitignore` handling, `gitignore_keep`, include/exclude precedence and avoided repository folder), so the two cannot disagree, and the same warnings apply. It takes no arguments, so the config file is the only input; it needs no NAS connection and no earlier backup, and unlike `diff` it also lists files that have not changed. The JSON schema is `chronocopy.config-evaluate/1`.
+
 `chronocopy config init` writes a starter file to the same place: the commented example, built into the binary, with this Mac’s name as `host` and mode `0600`. It never overwrites a file. A command that finds no config says to run it.
 
 **`.gitignore` files.** `gitignore = true` on a source makes it skip what the `.gitignore` files inside it ignore. It is off by default.
@@ -180,9 +182,11 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 | `chronocopy restore (--date <date> \| --version ~N) --to <dir> [pattern...]` | Copies files as they were at a date into a local target folder. The target is required, and original local files are never overwritten. `--deleted` restores the last version of kept deleted files. `--dry-run` lists the files and total size first |
 | `chronocopy schedule install [--every N]` | Writes and loads a launchd agent that runs `backup` every N hours (see below). `--dry-run` prints it and changes nothing |
 | `chronocopy schedule uninstall` | Unloads and removes that agent; needs no config |
+| `chronocopy schedule status` | Shows whether the agent file exists and whether launchd has it loaded; needs no config |
 | `chronocopy ps` | Shows other chronocopy runs: the processes on this Mac and the locks in the repository (see below) |
 | `chronocopy init` | Creates the repository layout at `repo` and writes `repo.toml` |
 | `chronocopy config check` | Validates the config and prints the resolved sources and patterns |
+| `chronocopy config evaluate` | Lists every file the config selects, with its size, per source: the same scan `backup` and `diff` start from, without the NAS or any comparison |
 | `chronocopy config init` | Writes a starter config file to edit; never overwrites one |
 | `chronocopy llm-guide` | Prints `llms-full.txt` for the installed version |
 | `chronocopy help --all` | Prints the help of every command |
@@ -197,7 +201,9 @@ Further flags: `restore --overwrite` replaces files that already exist under `--
 - Output goes to `~/Library/Logs/chronocopy.log`. `backup --timestamp` prints the local start time first.
 - A share that is not mounted needs no special case: the run fails, logs why and writes no snapshot.
 - Installing again or uninstalling stops a run that is in progress, which then writes no snapshot.
-- Both commands need macOS; `--dry-run` works anywhere.
+- `install` and `uninstall` need macOS; `--dry-run` works anywhere.
+- `schedule status` reports two facts: whether the agent file exists (`installed`) and whether launchd has the agent loaded (`loaded`, from `launchctl print`; always `false` off macOS). It changes nothing, needs no config and exits 0 whether or not an agent is there. A file that is not loaded, or a loaded agent whose file is gone, is reported as such with the command that fixes it. `status` shows the same answer in its own output. If `launchctl` cannot be run, `loaded` is `false` and a warning says why; it is never an error.
+- **Privacy prompts.** A launchd run is its own “responsible process” for macOS privacy (TCC), so it is asked for the network volume and for each protected folder (Documents, Desktop, …) separately, and a grant is remembered only for a binary with a real code signature. A binary that is unsigned or only linker-signed (what `cargo build` makes) is asked again on every run. The release binary is therefore ad-hoc signed after `lipo` with the fixed identifier `com.chronocopy.cli`, and `schedule install` adds a warning (exit code 2) when the program is unsigned or linker-signed, naming the `codesign --force --sign - --identifier com.chronocopy.cli <program>` fix. A new binary has a new hash and is asked once again, once per area; Full Disk Access for the binary avoids the questions altogether.
 
 **Running runs.** `ps` answers “is something of mine using the NAS right now?”. It takes no lock in the repository and writes and deletes nothing there.
 
@@ -283,6 +289,8 @@ NAS  /Volumes/backup/chronocopy  (host csaba-mbp)
   repository total                              12.6 GB
   NAS free space                                 1.2 TB
   oldest snapshot           2026-09-21 (90 days)
+
+Scheduler  installed and loaded  (~/Library/LaunchAgents/com.chronocopy.backup.plist)
 ```
 
 Sizes come from the manifests: each stored file counts once, even when several snapshots or hosts share it. `--json` prints the same data for scripts.
@@ -308,7 +316,7 @@ chronocopy should be easy for an AI agent such as Claude to run safely: it can d
 - Both files are generated from the `clap` definitions and the config and output types by a test (`UPDATE_DOCS=1 cargo test` rewrites them), and CI fails if they are out of date, so the docs always match the binary. Writing into `site/` belongs to stage 2.
 - `chronocopy llm-guide` prints `llms-full.txt` for the installed version, so an agent on a machine without the repo still gets the right reference. `chronocopy help --all` prints every command’s help in one go.
 
-**Machine-readable output.** `--json` on `list`, `ls`, `versions`, `status`, `diff`, `check`, `backup`, `cleanup --dry-run`, `purge --dry-run` and `ps` prints one JSON document on stdout; warnings and progress go to stderr. Each document starts with `"schema": "chronocopy.<command>/1"`. Fields are only ever added within a schema version; a breaking change bumps it. Sizes are in bytes and times in ISO 8601 with the offset.
+**Machine-readable output.** `--json` on `list`, `ls`, `versions`, `status`, `diff`, `check`, `backup`, `cleanup --dry-run`, `purge --dry-run`, `ps` and `schedule status` prints one JSON document on stdout; warnings and progress go to stderr. Each document starts with `"schema": "chronocopy.<command>/1"`. Fields are only ever added within a schema version; a breaking change bumps it. Sizes are in bytes and times in ISO 8601 with the offset.
 
 **Exit codes.**
 
@@ -370,7 +378,7 @@ A static Astro site (TypeScript) at chronocopy.app, living in a `site/` folder o
 
 **Versions.** `version` in `Cargo.toml` is the only version number (SemVer; `0.0.0` means never released). `chronocopy --version` prints it with the commit, commit date and target, and manifests and `repo.toml` record which version wrote them. `CHANGELOG.md` follows Keep a Changelog and has a section for the current version.
 
-**Release.** A push to `main` that raises the version to one without a release runs the checks, builds `aarch64-apple-darwin` and `x86_64-apple-darwin`, joins them with `lipo` into one universal binary, packs `chronocopy-<version>-macos-universal.tar.gz` with a SHA-256 checksum, creates the tag `v<version>` and publishes a GitHub Release with that changelog section as notes. The workflow can also be started by hand to retry a failed run. Code signing and notarization are stage 2 (they need an Apple Developer account); until then users run `xattr -d com.apple.quarantine chronocopy` once, or install with Homebrew.
+**Release.** A push to `main` that raises the version to one without a release runs the checks, builds `aarch64-apple-darwin` and `x86_64-apple-darwin`, joins them with `lipo` into one universal binary, signs it ad hoc (see Scheduling), packs `chronocopy-<version>-macos-universal.tar.gz` with a SHA-256 checksum, creates the tag `v<version>` and publishes a GitHub Release with that changelog section as notes. The workflow can also be started by hand to retry a failed run. Code signing and notarization are stage 2 (they need an Apple Developer account); until then users run `xattr -d com.apple.quarantine chronocopy` once, or install with Homebrew.
 
 **Stages.**
 

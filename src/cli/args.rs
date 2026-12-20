@@ -193,6 +193,8 @@ pub enum ScheduleCommand {
     },
     /// Unload and remove the launchd agent
     Uninstall,
+    /// Show whether the launchd agent is installed and loaded
+    Status,
 }
 
 #[derive(Debug, Subcommand)]
@@ -205,6 +207,8 @@ pub enum ConfigCommand {
         #[arg(long)]
         connect: bool,
     },
+    /// List the files the config selects, with their sizes, as the next backup would see them
+    Evaluate,
 }
 
 #[derive(Debug, Args)]

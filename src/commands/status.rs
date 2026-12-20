@@ -5,7 +5,11 @@ use chrono::{DateTime, FixedOffset, Utc};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{Count, local_time, report, session::Session};
+use super::{
+    Count, local_time, report,
+    schedule::{self, Scheduler},
+    session::Session,
+};
 use crate::domain::{manifest::Manifest, plan::Change, refs::LiveSet};
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -38,6 +42,7 @@ pub struct StatusReport {
     pub sources: Vec<SourceStatus>,
     pub local_total: Count,
     pub nas: NasStatus,
+    pub scheduler: Scheduler,
     pub warnings: Vec<String>,
 }
 
@@ -92,10 +97,14 @@ pub fn run(session: &Session, now: DateTime<Utc>) -> Result<StatusReport> {
         oldest_snapshot: oldest.map(local_time),
         oldest_snapshot_age_days: oldest.map(|time| (now - time).num_days()),
     };
+    let (scheduler, warning) = schedule::scheduler()?;
+    let mut warnings = scan.warnings;
+    warnings.extend(warning);
     Ok(StatusReport {
         local_total: Count { files: scan.files.len() as u64, bytes: scan.files.values().map(|f| f.size).sum() },
         sources,
         nas,
-        warnings: scan.warnings,
+        scheduler,
+        warnings,
     })
 }

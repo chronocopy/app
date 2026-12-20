@@ -421,6 +421,7 @@ Usage: chronocopy schedule [OPTIONS] <COMMAND>
 Commands:
   install    Write and load the launchd agent; installing again replaces it
   uninstall  Unload and remove the launchd agent
+  status     Show whether the launchd agent is installed and loaded
 
 Options:
       --config <FILE>
@@ -486,6 +487,27 @@ Options:
           Print help
 ```
 
+## `chronocopy schedule status`
+
+```text
+Show whether the launchd agent is installed and loaded
+
+Usage: chronocopy schedule status [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
 ## `chronocopy config`
 
 ```text
@@ -494,8 +516,9 @@ Work with the config file
 Usage: chronocopy config [OPTIONS] <COMMAND>
 
 Commands:
-  init   Write a starter config file to edit; never overwrites one
-  check  Validate the config and print what it resolves to
+  init      Write a starter config file to edit; never overwrites one
+  check     Validate the config and print what it resolves to
+  evaluate  List the files the config selects, with their sizes, as the next backup would see them
 
 Options:
       --config <FILE>
@@ -545,6 +568,27 @@ Options:
 
       --connect
           Also connect to the NAS and check that the repository is writable
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy config evaluate`
+
+```text
+List the files the config selects, with their sizes, as the next backup would see them
+
+Usage: chronocopy config evaluate [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting

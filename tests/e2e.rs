@@ -64,7 +64,8 @@ fn back_up_change_and_restore() {
     assert_eq!(list["snapshots"][1]["index"], "~0");
     assert_eq!(list["snapshots"][1]["new_bytes"], "second version".len() + "new".len());
     assert!(env.run(&["ls", "--deleted"]).exits(0).out.contains("docs/old.txt"));
-    assert!(env.run(&["status"]).exits(0).out.contains("deleted files (kept)"));
+    let status = env.run(&["status"]).exits(0).out;
+    assert!(status.contains("deleted files (kept)") && status.contains("\nScheduler  "), "{status}");
     env.run(&["check"]).exits(0);
 }
 
@@ -276,6 +277,77 @@ fn gitignore_files_are_obeyed_and_newly_ignored_files_are_not_deletions() {
 }
 
 #[test]
+fn config_evaluate_lists_what_diff_sees_and_still_does_after_a_backup() {
+    let env = Env::new();
+    env.configure("gitignore = true\ngitignore_keep = [\".env\"]\n[large_files]\ndefault_limit = \"20B\"\n");
+    env.write("dev/one/.gitignore", "target/\n.env\n*.log\n");
+    env.write("dev/one/main.rs", "fn main() {}");
+    env.write("dev/one/.env", "SECRET=1");
+    env.write("dev/one/debug.log", "noise");
+    env.write("dev/one/target/debug/app", "binary");
+    env.write("dev/one/node_modules/lib.js", "excluded by config");
+    env.write("dev/one/big.bin", &"x".repeat(40));
+    env.write("docs/.gitignore", "*.txt\n");
+    env.write("docs/notes.txt", "gitignore is off for docs");
+
+    let evaluated = |env: &Env| -> Vec<String> {
+        let json = env.run(&["--json", "config", "evaluate"]).exits(0).json();
+        assert_eq!(json["schema"], "chronocopy.config-evaluate/1");
+        let mut paths: Vec<String> = json["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|source| {
+                let name = source["name"].as_str().unwrap();
+                source["files"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(move |f| format!("{name}/{}", f["path"].as_str().unwrap()))
+            })
+            .collect();
+        paths.sort();
+        paths
+    };
+
+    // Before any backup everything is `added`, so `diff` and `config evaluate` must agree.
+    let diff = env.run(&["--json", "diff"]).exits(0).json();
+    let mut added: Vec<String> = diff["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|source| {
+            let name = source["name"].as_str().unwrap();
+            source["added"].as_array().unwrap().iter().map(move |f| format!("{name}/{}", f["path"].as_str().unwrap()))
+        })
+        .collect();
+    added.sort();
+    let listed = evaluated(&env);
+    assert_eq!(listed, added);
+    assert_eq!(
+        listed,
+        [
+            "dev/one/.env",
+            "dev/one/.gitignore",
+            "dev/one/big.bin",
+            "dev/one/main.rs",
+            "docs/.gitignore",
+            "docs/notes.txt"
+        ]
+    );
+
+    // After the backup `diff` has nothing to say, but the list is the same, and needs no NAS.
+    env.run(&["backup"]).exits(0);
+    assert!(env.run(&["--json", "diff"]).exits(0).json()["sources"].as_array().unwrap().is_empty());
+    std::fs::remove_dir_all(env.path("nas")).unwrap();
+    assert_eq!(evaluated(&env), listed);
+
+    let text = env.run(&["config", "evaluate"]).exits(0).out;
+    assert!(text.contains("big.bin  (current only)") && !text.contains("main.rs  (current only)"), "{text}");
+    assert!(text.contains("6 files") && text.contains("in total"), "{text}");
+}
+
+#[test]
 fn purge_needs_confirmation_and_spares_other_hosts() {
     let env = Env::new();
     env.write("docs/secret.txt", "shared secret");
@@ -461,8 +533,16 @@ fn config_init_writes_a_starter_and_never_overwrites() {
 #[test]
 fn schedule_install_shows_the_agent_it_would_write() {
     let env = Env::new();
-    let report = env.run(&["--json", "--no-mount", "schedule", "install", "--every", "4", "--dry-run"]).exits(0).json();
+    // A cargo-built program is unsigned or linker-signed, which macOS would ask about on every run.
+    let signed = !cfg!(target_os = "macos");
+    let report = env
+        .run(&["--json", "--no-mount", "schedule", "install", "--every", "4", "--dry-run"])
+        .exits(if signed { 0 } else { 2 })
+        .json();
     assert_eq!(report["schema"], "chronocopy.schedule-install/1");
+    let warnings = report["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), usize::from(!signed), "{warnings:?}");
+    assert!(warnings.iter().all(|warning| warning.as_str().unwrap().contains("codesign --force --sign -")));
     assert_eq!(report["every_hours"], 4);
     let command: Vec<_> = report["command"].as_array().unwrap().iter().map(|part| part.as_str().unwrap()).collect();
     assert!(command[0].ends_with("chronocopy"), "{command:?}");
@@ -476,6 +556,24 @@ fn schedule_install_shows_the_agent_it_would_write() {
     let stamped = env.run(&["--json", "backup", "--timestamp"]).exits(0);
     assert!(stamped.err.starts_with("--- "), "{}", stamped.err);
     stamped.json();
+}
+
+/// `loaded` is not checked: it asks the real launchd of whoever runs the tests.
+#[test]
+fn schedule_status_reports_the_agent_file() {
+    let env = Env::new();
+    let plist = "Library/LaunchAgents/com.chronocopy.backup.plist";
+    let report = env.run(&["--json", "schedule", "status"]).exits(0).json();
+    assert_eq!(report["schema"], "chronocopy.schedule-status/1");
+    assert_eq!(report["installed"], false);
+    assert!(report["plist"].as_str().unwrap().ends_with(plist), "{report}");
+    assert!(env.run(&["schedule", "status"]).exits(0).out.contains("Scheduler  "));
+    assert_eq!(env.run(&["--json", "status"]).exits(0).json()["scheduler"]["installed"], false);
+
+    env.write(plist, "<plist/>");
+    assert_eq!(env.run(&["--json", "schedule", "status"]).exits(0).json()["installed"], true);
+    let status = env.run(&["--json", "status"]).exits(0).json();
+    assert_eq!(status["scheduler"]["installed"], true);
 }
 
 /// The list of local processes is not checked: other tests run chronocopy at the same time.

@@ -76,11 +76,7 @@ impl Session {
     /// Scans the sources and compares them with the last backup.
     pub fn compare(&self, previous: Option<&Manifest>, rehash: bool) -> (Scan, Plan) {
         // A source such as `~` must not back up the mounted repository into itself.
-        let avoid: Vec<_> = [Some(self.repo.root()), self.link.mount_point()]
-            .into_iter()
-            .flatten()
-            .map(|path| std::fs::canonicalize(path).unwrap_or_else(|_| path.into()))
-            .collect();
+        let avoid: Vec<_> = [Some(self.repo.root()), self.link.mount_point()].into_iter().flatten().collect();
         let sources = &self.config.sources;
         let scan = scan::scan(sources, previous, &avoid);
         let configured = sources.iter().map(|source| source.name.clone()).collect();

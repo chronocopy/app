@@ -45,6 +45,28 @@ pub fn install(paths: &Paths, plist: &str) -> Result<()> {
     succeed(&["bootstrap", &domain(), path_text(&paths.plist)?])
 }
 
+/// A warning if macOS would ask for the NAS and protected folders again on every scheduled run: it only
+/// remembers those permissions for a program with a real code signature.
+pub fn signature_warning(program: &Path) -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let output = Command::new("/usr/bin/codesign").arg("-dvv").arg(program).output().ok()?;
+    if !forgotten(&String::from_utf8_lossy(&output.stderr)) {
+        return None;
+    }
+    let program = program.display();
+    Some(format!(
+        "{program} has no code signature that macOS can remember, so every scheduled run will ask again for access to the NAS and to folders like Documents and Desktop. \
+         Sign it with `codesign --force --sign - --identifier com.chronocopy.cli {program}` and run `chronocopy schedule install` again, or give it Full Disk Access in System Settings."
+    ))
+}
+
+/// Whether `codesign -dvv` reports a program that is unsigned or only signed by the linker.
+fn forgotten(report: &str) -> bool {
+    report.contains("not signed at all") || report.contains("linker-signed")
+}
+
 /// Unloads and removes the agent; `false` if there was none.
 pub fn uninstall(paths: &Paths) -> Result<bool> {
     require_macos()?;
@@ -89,8 +111,9 @@ fn succeed(arguments: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn loaded() -> Result<bool> {
-    Ok(launchctl(&["print", &service()])?.status.success())
+/// Whether launchd has the agent loaded; never, off macOS.
+pub fn loaded() -> Result<bool> {
+    Ok(cfg!(target_os = "macos") && launchctl(&["print", &service()])?.status.success())
 }
 
 /// `bootout` returns before the agent is gone, and loading it again would then fail.
@@ -108,4 +131,17 @@ fn unload() -> Result<bool> {
         thread::sleep(Duration::from_millis(200));
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::forgotten;
+
+    #[test]
+    fn only_a_real_signature_is_remembered() {
+        assert!(forgotten("/bin/x: code object is not signed at all"));
+        assert!(forgotten("CodeDirectory v=20400 flags=0x20002(adhoc,linker-signed) hashes=921+0"));
+        assert!(!forgotten("CodeDirectory v=20400 flags=0x2(adhoc) hashes=231+2\nIdentifier=com.chronocopy.cli"));
+        assert!(!forgotten("Authority=Developer ID Application: Someone"));
+    }
 }

@@ -11,13 +11,14 @@ use crate::{
         check::CheckReport,
         cleanup::CleanupReport,
         config_check::ConfigReport,
+        config_evaluate::EvaluateReport,
         config_init::ConfigInitReport,
         history::{ListReport, LsReport, VersionsReport},
         init::InitReport,
         ps::PsReport,
         purge::PurgeReport,
         restore::RestoreReport,
-        schedule::{ScheduleInstallReport, ScheduleUninstallReport},
+        schedule::{ScheduleInstallReport, ScheduleStatusReport, ScheduleUninstallReport, Scheduler},
         status::StatusReport,
     },
     domain::{schedule::LABEL, size, types::Store},
@@ -174,6 +175,8 @@ impl Text for StatusReport {
         if let (Some(time), Some(days)) = (&nas.oldest_snapshot, nas.oldest_snapshot_age_days) {
             row(&mut out, "oldest snapshot", format!("{} ({days} days)", time.format("%Y-%m-%d")));
         }
+        line!(out);
+        line!(out, "{}", self.scheduler.text());
         out
     }
 }
@@ -390,6 +393,26 @@ impl Text for ConfigReport {
     }
 }
 
+impl Text for EvaluateReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        for source in &self.sources {
+            line!(out, "source {}  {}", source.name, source.path);
+            if let Some(reason) = &source.skipped {
+                line!(out, "  skipped: {reason}");
+                continue;
+            }
+            for file in &source.files {
+                line!(out, "{:>10}  {}{}", size::format(file.size), file.path, current_mark(file.store));
+            }
+            line!(out, "  {}, {}", files(source.total.files), size::format(source.total.bytes));
+            line!(out);
+        }
+        line!(out, "{}, {} in total", files(self.total.files), size::format(self.total.bytes));
+        out
+    }
+}
+
 impl Text for ScheduleInstallReport {
     fn text(&self) -> String {
         if self.dry_run {
@@ -408,6 +431,26 @@ impl Text for ScheduleInstallReport {
              System Settings → Privacy & Security.\n",
             self.plist, self.log,
         )
+    }
+}
+
+impl Scheduler {
+    fn text(&self) -> String {
+        let file = short(&self.plist);
+        match (self.installed, self.loaded) {
+            (true, true) => format!("Scheduler  installed and loaded  ({file})"),
+            (true, false) => "Scheduler  installed but not loaded; run `chronocopy schedule install` to load it".into(),
+            (false, false) => "Scheduler  not installed; run `chronocopy schedule install`".into(),
+            (false, true) => {
+                "Scheduler  loaded, but the agent file is missing; run `chronocopy schedule install` again".into()
+            }
+        }
+    }
+}
+
+impl Text for ScheduleStatusReport {
+    fn text(&self) -> String {
+        format!("{}\n", self.scheduler.text())
     }
 }
 
@@ -465,5 +508,14 @@ mod tests {
         assert_eq!(number(999), "999");
         assert_eq!(number(12340), "12,340");
         assert_eq!(number(1_000_000), "1,000,000");
+    }
+
+    #[test]
+    fn the_scheduler_text_tells_what_to_do() {
+        let text = |installed, loaded| Scheduler { plist: "/x/a.plist".into(), installed, loaded }.text();
+        assert!(text(true, true).contains("installed and loaded") && text(true, true).contains("/x/a.plist"));
+        assert!(text(true, false).contains("not loaded") && text(true, false).contains("schedule install"));
+        assert!(text(false, false).contains("not installed"));
+        assert!(text(false, true).contains("file is missing"));
     }
 }

@@ -442,6 +442,7 @@ Usage: chronocopy schedule [OPTIONS] <COMMAND>
 Commands:
   install    Write and load the launchd agent; installing again replaces it
   uninstall  Unload and remove the launchd agent
+  status     Show whether the launchd agent is installed and loaded
 
 Options:
       --config <FILE>
@@ -507,6 +508,27 @@ Options:
           Print help
 ```
 
+## `chronocopy schedule status`
+
+```text
+Show whether the launchd agent is installed and loaded
+
+Usage: chronocopy schedule status [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
 ## `chronocopy config`
 
 ```text
@@ -515,8 +537,9 @@ Work with the config file
 Usage: chronocopy config [OPTIONS] <COMMAND>
 
 Commands:
-  init   Write a starter config file to edit; never overwrites one
-  check  Validate the config and print what it resolves to
+  init      Write a starter config file to edit; never overwrites one
+  check     Validate the config and print what it resolves to
+  evaluate  List the files the config selects, with their sizes, as the next backup would see them
 
 Options:
       --config <FILE>
@@ -566,6 +589,27 @@ Options:
 
       --connect
           Also connect to the NAS and check that the repository is writable
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy config evaluate`
+
+```text
+List the files the config selects, with their sizes, as the next backup would see them
+
+Usage: chronocopy config evaluate [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
@@ -1071,6 +1115,9 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "nas": {
       "$ref": "#/$defs/NasStatus"
     },
+    "scheduler": {
+      "$ref": "#/$defs/Scheduler"
+    },
     "sources": {
       "type": "array",
       "items": {
@@ -1088,6 +1135,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "sources",
     "local_total",
     "nas",
+    "scheduler",
     "warnings"
   ],
   "$defs": {
@@ -1180,6 +1228,29 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "other_hosts_bytes",
         "total_bytes",
         "free_bytes"
+      ]
+    },
+    "Scheduler": {
+      "description": "What launchd and the disk say about the agent.",
+      "type": "object",
+      "properties": {
+        "installed": {
+          "description": "The agent file exists.",
+          "type": "boolean"
+        },
+        "loaded": {
+          "description": "launchd has the agent loaded, so it will run.",
+          "type": "boolean"
+        },
+        "plist": {
+          "description": "The agent file.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plist",
+        "installed",
+        "loaded"
       ]
     },
     "SourceStatus": {
@@ -2290,6 +2361,136 @@ The `diff` command prints the same document as `backup` does, but with the schem
 ```
 
 
+## `chronocopy.config-evaluate/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EvaluateReport",
+  "type": "object",
+  "properties": {
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EvaluatedSource"
+      }
+    },
+    "total": {
+      "$ref": "#/$defs/Count"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "sources",
+    "total",
+    "warnings"
+  ],
+  "$defs": {
+    "Count": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "bytes"
+      ]
+    },
+    "EvaluatedSource": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "description": "In path order. Empty when the source was skipped.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          }
+        },
+        "name": {
+          "$ref": "#/$defs/SourceName"
+        },
+        "path": {
+          "type": "string"
+        },
+        "skipped": {
+          "description": "Why the source could not be scanned.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "total": {
+          "$ref": "#/$defs/Count"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "files",
+        "total"
+      ]
+    },
+    "FileChange": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "store": {
+          "$ref": "#/$defs/Store"
+        }
+      },
+      "required": [
+        "path",
+        "size",
+        "store"
+      ]
+    },
+    "RelPath": {
+      "type": "string"
+    },
+    "SourceName": {
+      "type": "string"
+    },
+    "Store": {
+      "description": "Where a file's content lives in the repository.",
+      "oneOf": [
+        {
+          "description": "Content-addressed, keeps history.",
+          "type": "string",
+          "const": "object"
+        },
+        {
+          "description": "Large file: one current copy, no history.",
+          "type": "string",
+          "const": "current"
+        }
+      ]
+    }
+  }
+}
+```
+
+
 ## `chronocopy.schedule-install/1`
 
 ```json
@@ -2377,6 +2578,44 @@ The `diff` command prints the same document as `backup` does, but with the schem
 }
 ```
 
+
+## `chronocopy.schedule-status/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScheduleStatusReport",
+  "description": "What launchd and the disk say about the agent.",
+  "type": "object",
+  "properties": {
+    "installed": {
+      "description": "The agent file exists.",
+      "type": "boolean"
+    },
+    "loaded": {
+      "description": "launchd has the agent loaded, so it will run.",
+      "type": "boolean"
+    },
+    "plist": {
+      "description": "The agent file.",
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "plist",
+    "installed",
+    "loaded",
+    "warnings"
+  ]
+}
+```
+
 # Recipes
 
 This page collects the tasks that people most often want to carry out with chronocopy. Files are
@@ -2440,11 +2679,12 @@ chronocopy diff
 
 ## Back up automatically
 
-This installs a launchd agent that runs the backup every 4 hours, and the second command removes it
-again. Leave out `--every` to back up every hour.
+This installs a launchd agent that runs the backup every 4 hours. The second command shows whether the
+agent is installed and loaded, and the third removes it again. Leave out `--every` to back up every hour.
 
 ```bash
 chronocopy schedule install --every 4
+chronocopy schedule status
 chronocopy schedule uninstall
 ```
 

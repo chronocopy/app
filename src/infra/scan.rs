@@ -32,14 +32,16 @@ pub struct Scan {
     pub warnings: Vec<String>,
 }
 
-/// `avoid` are folders that are never entered, such as the repository itself.
-pub fn scan(sources: &[Source], previous: Option<&Manifest>, avoid: &[PathBuf]) -> Scan {
+/// `avoid` are folders that are never entered, such as the repository itself and its mount point.
+pub fn scan(sources: &[Source], previous: Option<&Manifest>, avoid: &[&Path]) -> Scan {
+    // Canonical, so that a folder is avoided however it is reached.
+    let avoid: Vec<PathBuf> = avoid.iter().map(|path| fs::canonicalize(path).unwrap_or_else(|_| path.into())).collect();
     let mut scan = Scan::default();
     for source in sources {
         let had_files = previous.is_some_and(|m| m.files.iter().any(|f| f.key.source == source.name));
         match fs::read_dir(&source.path).map(|mut entries| entries.next().is_none()) {
             Ok(true) if had_files => scan.skip(source, "is empty, but it had files at the last backup"),
-            Ok(_) => scan.walk(source, avoid),
+            Ok(_) => scan.walk(source, &avoid),
             Err(error) => scan.skip(source, &format!("cannot be read: {error}")),
         }
     }

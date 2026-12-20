@@ -10,4 +10,9 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
 done
 mkdir -p target/universal
 lipo -create -output target/universal/chronocopy target/{aarch64,x86_64}-apple-darwin/release/chronocopy
+# lipo leaves the Intel half unsigned and the other half only linker-signed. macOS keeps a privacy
+# permission (NAS, Documents, ...) only for a binary with a real signature, so scheduled runs would
+# ask again every time. The identifier must stay the same.
+codesign --force --sign - --identifier com.chronocopy.cli target/universal/chronocopy
+codesign --verify --strict target/universal/chronocopy
 target/universal/chronocopy --version

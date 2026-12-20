@@ -197,6 +197,9 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "nas": {
       "$ref": "#/$defs/NasStatus"
     },
+    "scheduler": {
+      "$ref": "#/$defs/Scheduler"
+    },
     "sources": {
       "type": "array",
       "items": {
@@ -214,6 +217,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "sources",
     "local_total",
     "nas",
+    "scheduler",
     "warnings"
   ],
   "$defs": {
@@ -306,6 +310,29 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "other_hosts_bytes",
         "total_bytes",
         "free_bytes"
+      ]
+    },
+    "Scheduler": {
+      "description": "What launchd and the disk say about the agent.",
+      "type": "object",
+      "properties": {
+        "installed": {
+          "description": "The agent file exists.",
+          "type": "boolean"
+        },
+        "loaded": {
+          "description": "launchd has the agent loaded, so it will run.",
+          "type": "boolean"
+        },
+        "plist": {
+          "description": "The agent file.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plist",
+        "installed",
+        "loaded"
       ]
     },
     "SourceStatus": {
@@ -1416,6 +1443,136 @@ The `diff` command prints the same document as `backup` does, but with the schem
 ```
 
 
+## `chronocopy.config-evaluate/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EvaluateReport",
+  "type": "object",
+  "properties": {
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EvaluatedSource"
+      }
+    },
+    "total": {
+      "$ref": "#/$defs/Count"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "sources",
+    "total",
+    "warnings"
+  ],
+  "$defs": {
+    "Count": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "bytes"
+      ]
+    },
+    "EvaluatedSource": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "description": "In path order. Empty when the source was skipped.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          }
+        },
+        "name": {
+          "$ref": "#/$defs/SourceName"
+        },
+        "path": {
+          "type": "string"
+        },
+        "skipped": {
+          "description": "Why the source could not be scanned.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "total": {
+          "$ref": "#/$defs/Count"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "files",
+        "total"
+      ]
+    },
+    "FileChange": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "store": {
+          "$ref": "#/$defs/Store"
+        }
+      },
+      "required": [
+        "path",
+        "size",
+        "store"
+      ]
+    },
+    "RelPath": {
+      "type": "string"
+    },
+    "SourceName": {
+      "type": "string"
+    },
+    "Store": {
+      "description": "Where a file's content lives in the repository.",
+      "oneOf": [
+        {
+          "description": "Content-addressed, keeps history.",
+          "type": "string",
+          "const": "object"
+        },
+        {
+          "description": "Large file: one current copy, no history.",
+          "type": "string",
+          "const": "current"
+        }
+      ]
+    }
+  }
+}
+```
+
+
 ## `chronocopy.schedule-install/1`
 
 ```json
@@ -1498,6 +1655,44 @@ The `diff` command prints the same document as `backup` does, but with the schem
   "required": [
     "plist",
     "removed",
+    "warnings"
+  ]
+}
+```
+
+
+## `chronocopy.schedule-status/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScheduleStatusReport",
+  "description": "What launchd and the disk say about the agent.",
+  "type": "object",
+  "properties": {
+    "installed": {
+      "description": "The agent file exists.",
+      "type": "boolean"
+    },
+    "loaded": {
+      "description": "launchd has the agent loaded, so it will run.",
+      "type": "boolean"
+    },
+    "plist": {
+      "description": "The agent file.",
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "plist",
+    "installed",
+    "loaded",
     "warnings"
   ]
 }

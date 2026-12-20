@@ -6,6 +6,23 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-21
+
+### Added
+
+- `config evaluate` lists every file your config selects, with sizes and totals per source, using the
+  same scan as `backup` and `diff`. Unlike `diff` it also shows files that have not changed, and it needs
+  no connection to the NAS.
+- `schedule status` tells you whether the scheduled backup is installed and loaded, and `status` shows
+  the same in a `Scheduler` line, so that you can see at a glance that automatic backups are on.
+- `schedule install` warns when the program is not signed, because macOS then asks for access to the
+  NAS, Documents and Desktop again on every scheduled run, and names the command that fixes it.
+
+### Changed
+
+- The release binary is now signed, so macOS remembers the permissions you give it and the scheduled
+  backup stops asking on every run.
+
 ## [0.0.3] - 2026-12-20
 
 ### Added
