@@ -15,8 +15,10 @@ use crate::{
         config_init::ConfigInitReport,
         history::{ListReport, LsReport, VersionsReport},
         init::InitReport,
+        ps::PsReport,
         purge::PurgeReport,
         restore::RestoreReport,
+        schedule::{ScheduleInstallReport, ScheduleUninstallReport},
         status::StatusReport,
     },
     infra::config::{ConfigFile, EXAMPLE},
@@ -109,9 +111,12 @@ fn documents() -> String {
         document::<LsReport>(),
         document::<VersionsReport>(),
         document::<RestoreReport>(),
+        document::<PsReport>(),
         document::<InitReport>(),
         document::<ConfigReport>(),
         document::<ConfigInitReport>(),
+        document::<ScheduleInstallReport>(),
+        document::<ScheduleUninstallReport>(),
     ]
     .join("\n")
 }

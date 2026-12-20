@@ -14,12 +14,14 @@ use crate::{
         config_init::ConfigInitReport,
         history::{ListReport, LsReport, VersionsReport},
         init::InitReport,
+        ps::PsReport,
         purge::PurgeReport,
         restore::RestoreReport,
+        schedule::{ScheduleInstallReport, ScheduleUninstallReport},
         status::StatusReport,
     },
-    domain::{size, types::Store},
-    infra::config::default_path,
+    domain::{schedule::LABEL, size, types::Store},
+    infra::{config::default_path, repo::lock::Operation},
 };
 
 pub trait Text: Report {
@@ -384,6 +386,71 @@ impl Text for ConfigReport {
         if self.connected {
             line!(out, "Connected: the repository is readable and writable.");
         }
+        out
+    }
+}
+
+impl Text for ScheduleInstallReport {
+    fn text(&self) -> String {
+        if self.dry_run {
+            return format!("Would write {}:\n\n{}", self.plist, self.agent);
+        }
+        let often = match self.every_hours {
+            1 => "every hour".into(),
+            hours => format!("every {hours} hours"),
+        };
+        let program = self.command.first().map(String::as_str).unwrap_or_default();
+        format!(
+            "Installed {}\n\
+             {program} now backs up {often}; the output goes to {}\n\n\
+             Run it now:  launchctl kickstart gui/$(id -u)/{LABEL}\n\
+             If the log says that a source was skipped, give chronocopy Full Disk Access under\n\
+             System Settings → Privacy & Security.\n",
+            self.plist, self.log,
+        )
+    }
+}
+
+impl Text for ScheduleUninstallReport {
+    fn text(&self) -> String {
+        if self.removed { format!("Removed {}\n", self.plist) } else { "Nothing is scheduled.\n".into() }
+    }
+}
+
+impl Text for PsReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        if self.local.is_empty() {
+            line!(out, "No other chronocopy is running on this Mac.");
+        } else {
+            line!(out, "This Mac");
+            line!(out, "  {:<6} {:<17} command", "pid", "started");
+            for run in &self.local {
+                line!(out, "  {:<6} {:<17} {}", run.pid, minute(&run.started_at), run.command);
+            }
+        }
+        let Some(locks) = &self.repository else { return out };
+        line!(out);
+        if locks.is_empty() {
+            line!(out, "No host holds a lock in the repository.");
+        } else {
+            line!(out, "Repository locks");
+            for lock in locks {
+                let host = lock.host.as_deref().unwrap_or("?");
+                let operation = match lock.operation {
+                    Operation::Backup => "backup",
+                    Operation::Maintenance => "maintenance",
+                };
+                let pid = lock.pid.map_or_else(|| "?".into(), |pid| pid.to_string());
+                let since = lock.since.as_ref().map_or_else(|| "?".into(), minute);
+                let stale = if lock.stale { "  stale" } else { "" };
+                line!(out, "  {host:<16} {operation:<12} pid {pid:<6} since {since}{stale}");
+            }
+        }
+        if locks.iter().any(|lock| lock.stale) {
+            line!(out, "A stale lock was left by a crashed run. Clear it with `chronocopy backup --break-lock`.");
+        }
+        line!(out, "Other hosts' check, diff, status and restore take no lock and are not shown.");
         out
     }
 }

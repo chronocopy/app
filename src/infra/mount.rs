@@ -1,16 +1,21 @@
 //! Connecting to the SMB share for the length of one command, and disconnecting again.
 
-use std::path::{Path, PathBuf};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
 
 use anyhow::Result;
 
 use super::{config::Smb, interrupt::Interrupt};
 
-/// A mounted share. Unmounts on drop, but only what this run is responsible for.
+/// A mounted share. Unmounts on drop, but only our own mount point and only as the last run using it.
 #[derive(Debug)]
 pub struct Connection {
     point: PathBuf,
     owned: bool,
+    /// Holds a shared lock for as long as this run is connected.
+    in_use: File,
 }
 
 impl Connection {
@@ -24,7 +29,7 @@ impl Connection {
     }
 
     fn release(&mut self) -> Option<String> {
-        if !std::mem::take(&mut self.owned) {
+        if !std::mem::take(&mut self.owned) || !alone(&self.in_use) {
             return None;
         }
         system::unmount(&self.point)
@@ -38,6 +43,12 @@ impl Drop for Connection {
     }
 }
 
+/// Makes this run's shared lock exclusive, which fails while another run holds one too.
+fn alone(in_use: &File) -> bool {
+    // Changing the kind of a held lock is unspecified, so it is given up first.
+    in_use.unlock().is_ok() && in_use.try_lock().is_ok()
+}
+
 /// `use_existing` is `--no-mount`: require a mount that is already there and leave it alone.
 pub fn connect(smb: &Smb, use_existing: bool, interrupt: &Interrupt) -> Result<Connection> {
     system::connect(smb, use_existing, interrupt)
@@ -46,7 +57,7 @@ pub fn connect(smb: &Smb, use_existing: bool, interrupt: &Interrupt) -> Result<C
 #[cfg(target_os = "macos")]
 mod system {
     use std::{
-        fs,
+        fs::{self, File},
         io::{self, ErrorKind},
         net::{TcpStream, ToSocketAddrs},
         os::unix::fs::DirBuilderExt,
@@ -61,15 +72,42 @@ mod system {
     use super::Connection;
     use crate::{
         domain::failure::{Code, Failure},
-        infra::{config::Smb, interrupt::Interrupt, sys::netfs},
+        infra::{
+            config::{self, Smb},
+            interrupt::Interrupt,
+            sys::netfs,
+        },
     };
 
     const PAUSES: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10)];
     const UNMOUNT_PATIENCE: Duration = Duration::from_secs(10);
 
     pub fn connect(smb: &Smb, use_existing: bool, interrupt: &Interrupt) -> Result<Connection> {
-        if let Some(connection) = existing(smb, use_existing)? {
-            return Ok(connection);
+        // Per share, not per mount point: a run may use the mount point of another config.
+        let folder = config::home()?.join(".chronocopy/run");
+        // Taken before looking at the mounts, so a run that is unmounting finishes first.
+        let in_use = join(&folder.join(format!("{}.lock", smb.address.share.to_lowercase())))?;
+        let (point, owned) = find_or_mount(smb, use_existing, interrupt)?;
+        Ok(Connection { point, owned, in_use })
+    }
+
+    /// Marks this run as a user of the share until the file is closed, also by the process dying.
+    pub fn join(lock: &Path) -> Result<File> {
+        let open = || {
+            if let Some(folder) = lock.parent() {
+                fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
+            }
+            let file = File::options().write(true).create(true).truncate(false).open(lock)?;
+            file.lock_shared()?;
+            io::Result::Ok(file)
+        };
+        open().with_context(|| format!("cannot lock {}", lock.display()))
+    }
+
+    /// The mount point, and whether this run may unmount it.
+    fn find_or_mount(smb: &Smb, use_existing: bool, interrupt: &Interrupt) -> Result<(PathBuf, bool)> {
+        if let Some(found) = existing(smb, use_existing)? {
+            return Ok(found);
         }
         if use_existing {
             bail!(Failure::new(
@@ -91,12 +129,12 @@ mod system {
             interrupt.check()?;
             tries += 1;
             let error = match attempt_mount(smb) {
-                Ok(()) => return Ok(Connection { point: resolved(&smb.mount_point), owned: true }),
+                Ok(()) => return Ok((resolved(&smb.mount_point), true)),
                 Err(error) => error,
             };
             // An attempt that timed out may still have succeeded in the meantime.
-            if let Some(connection) = existing(smb, use_existing)? {
-                return Ok(connection);
+            if let Some(found) = existing(smb, use_existing)? {
+                return Ok(found);
             }
             // Retrying a refused password could lock the account.
             let refused = matches!(error.raw_os_error(), Some(libc::EAUTH | libc::EACCES | libc::EPERM))
@@ -113,14 +151,15 @@ mod system {
     }
 
     /// The share if it is mounted already, preferring our own mount point.
-    fn existing(smb: &Smb, use_existing: bool) -> Result<Option<Connection>> {
+    fn existing(smb: &Smb, use_existing: bool) -> Result<Option<(PathBuf, bool)>> {
         let ours = resolved(&smb.mount_point);
         let mounts = netfs::smb_mounts().context("cannot list mounted file systems")?;
         let mut matching = mounts.iter().filter(|mount| smb.address.matches(&mount.from)).peekable();
         let first = matching.peek().copied();
-        // A mount left at our own mount point by a crashed run is ours to reuse and release.
+        // A mount at our own mount point, left by a crashed run or in use by another one, is ours to
+        // release if we turn out to be the last.
         let found = matching.find(|mount| mount.on == ours).or(first);
-        Ok(found.map(|mount| Connection { point: mount.on.clone(), owned: !use_existing && mount.on == ours }))
+        Ok(found.map(|mount| (mount.on.clone(), !use_existing && mount.on == ours)))
     }
 
     fn attempt_mount(smb: &Smb) -> io::Result<()> {
@@ -193,5 +232,27 @@ mod system {
 
     pub fn unmount(_: &Path) -> Option<String> {
         None
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_last_run_unmounts_the_share() {
+        let folder = tempfile::tempdir().unwrap();
+        let lock = folder.path().join("run/share.lock");
+        let run = |owned| Connection { point: folder.path().into(), owned, in_use: system::join(&lock).unwrap() };
+
+        let (backup, status) = (run(true), run(true));
+        assert_eq!(status.disconnect(), None, "left to the backup");
+        // Unmounting a folder that is not a mount fails, which shows that it was tried.
+        assert!(backup.disconnect().is_some(), "the last run unmounts");
+        // A `--no-mount` run keeps the share in place too, and never unmounts it.
+        let (status, no_mount) = (run(true), run(false));
+        assert_eq!(status.disconnect(), None, "left to the run with --no-mount");
+        assert_eq!(no_mount.disconnect(), None);
+        assert!(run(true).disconnect().is_some());
     }
 }

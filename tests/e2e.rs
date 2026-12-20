@@ -4,6 +4,7 @@ mod support;
 
 use std::{fs, os::unix::fs::PermissionsExt};
 
+use chronocopy::domain::types::HostName;
 use support::Env;
 
 const SMALL_LIMIT: &str = "[large_files]\ndefault_limit = \"10\"\n";
@@ -454,6 +455,54 @@ fn config_init_writes_a_starter_and_never_overwrites() {
 
     let json = env.run_with(&env.path("other.toml"), &["--json", "config", "init"]).exits(0).json();
     assert_eq!(json["schema"], "chronocopy.config-init/1");
+}
+
+/// Only dry runs: anything else would change what launchd runs on this Mac.
+#[test]
+fn schedule_install_shows_the_agent_it_would_write() {
+    let env = Env::new();
+    let report = env.run(&["--json", "--no-mount", "schedule", "install", "--every", "4", "--dry-run"]).exits(0).json();
+    assert_eq!(report["schema"], "chronocopy.schedule-install/1");
+    assert_eq!(report["every_hours"], 4);
+    let command: Vec<_> = report["command"].as_array().unwrap().iter().map(|part| part.as_str().unwrap()).collect();
+    assert!(command[0].ends_with("chronocopy"), "{command:?}");
+    assert_eq!(command[1..], ["--config", env.to("config.toml").as_str(), "--no-mount", "backup", "--timestamp"]);
+    assert!(report["agent"].as_str().unwrap().contains(command[0]));
+
+    let wrong = env.run(&["schedule", "install", "--every", "5", "--dry-run"]).exits(1);
+    assert!(wrong.err.contains("1, 2, 3, 4, 6, 8, 12 or 24"), "{}", wrong.err);
+
+    // The stamp stays off stdout, so `--json` still prints one document.
+    let stamped = env.run(&["--json", "backup", "--timestamp"]).exits(0);
+    assert!(stamped.err.starts_with("--- "), "{}", stamped.err);
+    stamped.json();
+}
+
+/// The list of local processes is not checked: other tests run chronocopy at the same time.
+#[test]
+fn ps_names_who_holds_a_lock() {
+    let env = Env::new();
+    let session = env.session();
+    let other = HostName::parse("othermac").unwrap();
+    let mine = session.repo.lock_for_backup(&session.config.host, false).unwrap();
+    let theirs = session.repo.lock_for_backup(&other, false).unwrap();
+
+    // This test binary is not called chronocopy, so the lock of its own host looks left behind.
+    let report = env.run(&["--json", "ps"]).exits(0).json();
+    assert_eq!(report["schema"], "chronocopy.ps/1");
+    let locks: Vec<_> =
+        report["repository"].as_array().unwrap().iter().map(|l| (l["host"].as_str(), l["stale"].as_bool())).collect();
+    assert_eq!(locks, [(Some("othermac"), Some(false)), (Some("testmac"), Some(true))]);
+    let text = env.run(&["ps"]).exits(0).out;
+    assert!(text.contains("testmac") && text.contains("--break-lock"), "{text}");
+    assert_eq!(env.count("locks"), 2, "ps leaves the locks alone");
+
+    drop((mine, theirs));
+    assert!(env.run(&["ps"]).exits(0).out.contains("No host holds a lock"));
+
+    let lost = env.run_with(&env.path("no-such.toml"), &["--json", "ps"]).exits(2);
+    assert!(lost.json()["repository"].is_null());
+    assert!(lost.err.contains("repository locks were not checked"), "{}", lost.err);
 }
 
 #[test]

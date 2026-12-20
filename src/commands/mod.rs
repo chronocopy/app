@@ -9,8 +9,10 @@ pub mod history;
 pub mod init;
 pub mod maintenance;
 pub mod progress;
+pub mod ps;
 pub mod purge;
 pub mod restore;
+pub mod schedule;
 pub mod session;
 pub mod status;
 

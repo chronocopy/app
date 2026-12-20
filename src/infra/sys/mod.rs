@@ -14,6 +14,11 @@ pub fn host_name() -> io::Result<String> {
     Ok(String::from_utf8_lossy(&buffer[..end]).into_owned())
 }
 
+pub fn user_id() -> u32 {
+    // SAFETY: `getuid` takes no arguments and cannot fail.
+    unsafe { libc::getuid() }
+}
+
 /// Bytes available to this user on the file system holding `path`.
 pub fn free_space(path: &Path) -> io::Result<u64> {
     let path = c_path(path)?;

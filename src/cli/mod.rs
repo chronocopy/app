@@ -12,19 +12,19 @@ use std::{
 };
 
 use anyhow::{Result, bail};
-use chrono::Utc;
+use chrono::{Local, Utc};
 use clap::{CommandFactory, Parser};
 use serde::Serialize;
 
 use self::{
-    args::{Cli, Command, ConfigCommand},
+    args::{Cli, Command, ConfigCommand, ScheduleCommand},
     render::Text,
 };
 use crate::{
     commands::{
         backup, check, cleanup, config_check, config_init, history, init,
         progress::Progress,
-        purge, restore,
+        ps, purge, restore, schedule,
         session::{Link, Session},
         status,
     },
@@ -206,6 +206,11 @@ fn dispatch(cli: Cli) -> Result<u8> {
         _ => {}
     }
 
+    if let Command::Backup { timestamp: true, .. } = command {
+        // On stderr, so that `--json` still prints one document; before anything can fail.
+        eprintln!("--- {}", Local::now().format("%Y-%m-%d %H:%M:%S"));
+    }
+
     let path = match config {
         Some(path) => path,
         None => default_path()?,
@@ -214,6 +219,15 @@ fn dispatch(cli: Cli) -> Result<u8> {
     if let Command::Config(ConfigCommand::Init) = command {
         return Ok(emit(&config_init::run(&path)?, json));
     }
+    if let Command::Schedule(ScheduleCommand::Uninstall) = command {
+        return Ok(emit(&schedule::uninstall()?, json));
+    }
+    // Lists what runs here even without a config, so it loads it itself.
+    if let Command::Ps = command {
+        let config = Config::load(&path).inspect(|config| warn(config.warning.clone()));
+        let interrupt = Interrupt::install()?;
+        return Ok(emit(&ps::run(config, no_mount, &interrupt, Utc::now())?, json));
+    }
     let config = Config::load(&path)?;
     warn(config.warning.clone());
     let interrupt = Interrupt::install()?;
@@ -221,7 +235,7 @@ fn dispatch(cli: Cli) -> Result<u8> {
     let now = Utc::now();
 
     Ok(match command {
-        Command::Backup { dry_run, options, break_lock, progress } => {
+        Command::Backup { dry_run, options, break_lock, progress, .. } => {
             let options = backup::Options { dry_run, rehash: options.rehash, strict: options.strict, break_lock, now };
             let context = context.showing_progress(progress && !dry_run);
             emit(&context.with_session(|s| backup::run(s, options))?, json)
@@ -275,10 +289,18 @@ fn dispatch(cli: Cli) -> Result<u8> {
             warn(link.close());
             emit(&report?, json)
         }
+        Command::Schedule(ScheduleCommand::Install { every, dry_run }) => {
+            let options = schedule::Options { config: path, no_mount, every, dry_run };
+            emit(&schedule::install(&options)?, json)
+        }
         Command::Config(ConfigCommand::Check { connect }) => {
             let Context { config, no_mount, interrupt, .. } = &context;
             emit(&config_check::run(config, connect, *no_mount, interrupt)?, json)
         }
-        Command::LlmGuide | Command::Help { .. } | Command::Config(ConfigCommand::Init) => 0,
+        Command::LlmGuide
+        | Command::Help { .. }
+        | Command::Ps
+        | Command::Config(ConfigCommand::Init)
+        | Command::Schedule(ScheduleCommand::Uninstall) => 0,
     })
 }

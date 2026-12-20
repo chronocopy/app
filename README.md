@@ -199,6 +199,35 @@ the size of your folders with what is actually stored on the NAS:
 chronocopy status
 ```
 
+If you hear the disks of your NAS working and wonder whether chronocopy is the reason, ask it what else
+is running:
+
+```bash
+chronocopy ps
+```
+
+This lists the chronocopy processes on your Mac and the locks on the NAS, which also show a backup,
+cleanup or purge that another computer is running. A `check`, `diff`, `status` or `restore` on another
+computer takes no lock, so it is not listed.
+
+### Run it automatically
+
+```bash
+chronocopy schedule install
+```
+
+This writes a launchd agent that runs the backup every hour while you are logged in, and loads it. Use
+`--every 4` to run it every 4 hours instead, or `--dry-run` to see the file without installing it. A run
+that was due while your Mac was asleep starts when it wakes up, and the output of every run goes to
+`~/Library/Logs/chronocopy.log`.
+
+The agent runs the program that installed it with the config file that was in use, so run the command
+again if you move either of them. To stop the automatic backups, run:
+
+```bash
+chronocopy schedule uninstall
+```
+
 ## Get files back
 
 The `restore` command always writes into a folder that you name with `--to`, and it arranges the files

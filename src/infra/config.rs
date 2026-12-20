@@ -199,7 +199,7 @@ pub fn default_path() -> Result<PathBuf> {
     Ok(home()?.join(".config/chronocopy/config.toml"))
 }
 
-fn home() -> Result<PathBuf> {
+pub(super) fn home() -> Result<PathBuf> {
     env::var_os("HOME").map(PathBuf::from).context("HOME is not set")
 }
 

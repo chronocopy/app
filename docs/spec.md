@@ -23,7 +23,7 @@ Non-goals for the first version:
 - No encryption, no compression of file contents: files on the NAS stay plain and readable.
 - No macOS metadata (extended attributes, ACLs, Finder tags, resource forks). Unix permission bits are kept for files.
 - No block-level or partial-file deltas: a changed file is copied whole.
-- Scheduling with launchd comes in stage 2; stage 1 is manual runs.
+- No scheduler of its own: `chronocopy schedule install` hands scheduled runs to launchd (see below).
 
 ## Architecture and NAS layout
 
@@ -154,9 +154,10 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 
 **Rules:**
 
-- **Ownership.** Before mounting, chronocopy lists current mounts (`getfsstat`). If the same `//user@host/share` is already mounted, by Finder or by hand, it uses that mount and never unmounts it. It only unmounts a share it mounted itself in this run.
+- **Ownership.** Before mounting, chronocopy lists current mounts (`getfsstat`). If the same `//user@host/share` is already mounted, by Finder or by hand, it uses that mount and never unmounts it. It only unmounts a mount at its own mount point, and only when no other run is using the share (see below).
 - **Clean disconnect.** Unmount runs from a guard that fires on success, on error and on Ctrl-C. The first Ctrl-C stops after the current file, writes no snapshot, releases the lock and unmounts; a second Ctrl-C exits at once. Unmount uses `unmount(2)` and, if the share is busy, retries for 10 seconds, then reports the mount point instead of forcing it.
-- **Leftover mounts.** If a crash left chronocopy’s own mount point mounted, the next run reuses it and unmounts it at the end.
+- **Concurrent runs.** Runs on one machine share the mount at chronocopy’s own mount point: whichever finishes last unmounts it, whether or not it was the one that mounted it. Each run holds a shared `flock` on `~/.chronocopy/run/<share>.lock` while it is connected, `--no-mount` runs included, and unmounts only after turning it into an exclusive one, which a new run waits for before it looks at the mounts. The kernel drops the lock when a process dies. A `--no-mount` run never unmounts, so if it finishes last the share stays mounted until a later run releases it.
+- **Leftover mounts.** If a crash left chronocopy’s own mount point mounted, the next run reuses it and unmounts it at the end, unless another run is still using it.
 - **Timeouts and retry.** Connecting gives up after `connect_timeout` and retries `retries` times with growing pauses (2 s, 5 s, 10 s). The soft mount makes file operations fail instead of hanging when the NAS drops off; a failed copy is retried once, then the run stops cleanly without writing a snapshot.
 - **Password hygiene.** If the config file holds a password and its permissions are wider than `0600`, every command prints a warning with the `chmod 600` fix. The password is never printed: `config check` shows it as `********`, and errors and logs show `smb://csaba@nas.local/backup`, never the password.
 - **Mount point.** Defaults to `~/.chronocopy/mnt/<share>`, created with mode `0700`, so the share does not appear in `/Volumes` or the Finder sidebar while a backup runs.
@@ -177,6 +178,9 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 | `chronocopy ls --date <date> [pattern...]` | Lists files as they were at a date, with the same patterns as `restore`. `--deleted` lists kept deleted files instead |
 | `chronocopy versions <pattern...>` | Shows when matching files changed: one row per version with snapshot date, change type, size, modification time and content hash (see below) |
 | `chronocopy restore (--date <date> \| --version ~N) --to <dir> [pattern...]` | Copies files as they were at a date into a local target folder. The target is required, and original local files are never overwritten. `--deleted` restores the last version of kept deleted files. `--dry-run` lists the files and total size first |
+| `chronocopy schedule install [--every N]` | Writes and loads a launchd agent that runs `backup` every N hours (see below). `--dry-run` prints it and changes nothing |
+| `chronocopy schedule uninstall` | Unloads and removes that agent; needs no config |
+| `chronocopy ps` | Shows other chronocopy runs: the processes on this Mac and the locks in the repository (see below) |
 | `chronocopy init` | Creates the repository layout at `repo` and writes `repo.toml` |
 | `chronocopy config check` | Validates the config and prints the resolved sources and patterns |
 | `chronocopy config init` | Writes a starter config file to edit; never overwrites one |
@@ -184,6 +188,25 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 | `chronocopy help --all` | Prints the help of every command |
 
 Further flags: `restore --overwrite` replaces files that already exist under `--to`; `--break-lock` clears a stale lock; `--strict` turns a skipped source into an error.
+
+**Scheduling.** `schedule install` writes `~/Library/LaunchAgents/com.chronocopy.backup.plist` and loads it with `launchctl`, one agent per user, so installing again replaces it.
+
+- The agent runs the binary that installed it: `<binary> --config <absolute path> [--no-mount] backup --timestamp`, without a shell. The path is not resolved through symlinks.
+- The config is validated first. Nothing is mounted, and no password goes into the file.
+- `--every N` is in hours and one of 1 (default), 2, 3, 4, 6, 8, 12 or 24, so runs fall at the same times every day. It uses `StartCalendarInterval`, so a run missed during sleep starts on wake.
+- Output goes to `~/Library/Logs/chronocopy.log`. `backup --timestamp` prints the local start time first.
+- A share that is not mounted needs no special case: the run fails, logs why and writes no snapshot.
+- Installing again or uninstalling stops a run that is in progress, which then writes no snapshot.
+- Both commands need macOS; `--dry-run` works anywhere.
+
+**Running runs.** `ps` answers “is something of mine using the NAS right now?”. It takes no lock in the repository and writes and deletes nothing there.
+
+- It lists every other chronocopy process on this machine, whatever command it runs: pid, start time and command line, as `/bin/ps` reports them.
+- It lists the locks in the repository: host, `backup` or `maintenance` (`cleanup` and `purge`), pid and start time. A maintenance run is listed once, although it also holds its host lock.
+- A lock of this host whose process is not running here is marked `stale`: a crashed run left it, and `--break-lock` clears it.
+- `check`, `diff`, `status` and `restore` take no lock, so those of other hosts cannot be seen.
+- It makes one connect attempt. An existing mount is used and stays mounted; `ps` unmounts only a share that it had to connect to itself, and only if no other run is using it.
+- A missing config or an unreachable NAS does not stop the local list: the locks are reported as not checked, with a warning and exit code 2.
 
 **Progress.** `backup`, `restore` and `check` take `--progress`. It writes to stderr: one line per finished file with the total percentage (and whether it was already stored or skipped), and, when stderr is a terminal, a live line below with files, bytes, speed and the current file’s own percentage. The percentage goes by bytes, or by files for `check --quick`. Reports on stdout, also with `--json`, are the same with and without it, and `--dry-run` shows no progress.
 
@@ -285,7 +308,7 @@ chronocopy should be easy for an AI agent such as Claude to run safely: it can d
 - Both files are generated from the `clap` definitions and the config and output types by a test (`UPDATE_DOCS=1 cargo test` rewrites them), and CI fails if they are out of date, so the docs always match the binary. Writing into `site/` belongs to stage 2.
 - `chronocopy llm-guide` prints `llms-full.txt` for the installed version, so an agent on a machine without the repo still gets the right reference. `chronocopy help --all` prints every command’s help in one go.
 
-**Machine-readable output.** `--json` on `list`, `ls`, `versions`, `status`, `diff`, `check`, `backup`, `cleanup --dry-run` and `purge --dry-run` prints one JSON document on stdout; warnings and progress go to stderr. Each document starts with `"schema": "chronocopy.<command>/1"`. Fields are only ever added within a schema version; a breaking change bumps it. Sizes are in bytes and times in ISO 8601 with the offset.
+**Machine-readable output.** `--json` on `list`, `ls`, `versions`, `status`, `diff`, `check`, `backup`, `cleanup --dry-run`, `purge --dry-run` and `ps` prints one JSON document on stdout; warnings and progress go to stderr. Each document starts with `"schema": "chronocopy.<command>/1"`. Fields are only ever added within a schema version; a breaking change bumps it. Sizes are in bytes and times in ISO 8601 with the offset.
 
 **Exit codes.**
 
@@ -352,7 +375,7 @@ A static Astro site (TypeScript) at chronocopy.app, living in a `site/` folder o
 **Stages.**
 
 1. Stage 1: config, `init`, `backup`, `diff`, `status`, `check`, `cleanup`, `list`, `ls`, versions, purge, `restore`, --json output, llms.txt and llms-full.txt, CI and releases. The agent skill and the chronocopy.app website can follow in stage 2.
-2. Stage 2: `chronocopy schedule install` writes a launchd agent (interval runs, skips when the share is not mounted, log file), a Homebrew tap, signing and notarization.
+2. Stage 2: a Homebrew tap, signing and notarization.
 3. Later ideas: parallel copying, notifications, a `mount` helper for SMB, thinned retention (keep one per week or month beyond N days).
 
 ## Implementation notes

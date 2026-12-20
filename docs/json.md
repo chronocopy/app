@@ -1136,6 +1136,124 @@ The `diff` command prints the same document as `backup` does, but with the schem
 ```
 
 
+## `chronocopy.ps/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PsReport",
+  "type": "object",
+  "properties": {
+    "local": {
+      "description": "The other chronocopy processes of this machine.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LocalRun"
+      }
+    },
+    "repository": {
+      "description": "`null` if the repository could not be looked at.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/RepositoryLock"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "local",
+    "warnings"
+  ],
+  "$defs": {
+    "LocalRun": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "The program and its arguments.",
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pid",
+        "started_at",
+        "command"
+      ]
+    },
+    "Operation": {
+      "description": "What a lock is held for.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "backup"
+          ]
+        },
+        {
+          "description": "`cleanup` or `purge`.",
+          "type": "string",
+          "const": "maintenance"
+        }
+      ]
+    },
+    "RepositoryLock": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "operation": {
+          "$ref": "#/$defs/Operation"
+        },
+        "pid": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "stale": {
+          "description": "A lock of this host whose process is gone.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "operation",
+        "stale"
+      ]
+    }
+  }
+}
+```
+
+
 ## `chronocopy.init/1`
 
 ```json
@@ -1292,6 +1410,94 @@ The `diff` command prints the same document as `backup` does, but with the schem
   },
   "required": [
     "path",
+    "warnings"
+  ]
+}
+```
+
+
+## `chronocopy.schedule-install/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScheduleInstallReport",
+  "type": "object",
+  "properties": {
+    "agent": {
+      "description": "The content of the agent file.",
+      "type": "string"
+    },
+    "command": {
+      "description": "What the agent runs, the program first.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "every_hours": {
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    },
+    "log": {
+      "description": "Where the output of the runs goes.",
+      "type": "string"
+    },
+    "plist": {
+      "description": "The agent file.",
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "dry_run",
+    "plist",
+    "command",
+    "log",
+    "every_hours",
+    "agent",
+    "warnings"
+  ]
+}
+```
+
+
+## `chronocopy.schedule-uninstall/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScheduleUninstallReport",
+  "type": "object",
+  "properties": {
+    "plist": {
+      "description": "The agent file.",
+      "type": "string"
+    },
+    "removed": {
+      "description": "`false` if nothing was scheduled.",
+      "type": "boolean"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "plist",
+    "removed",
     "warnings"
   ]
 }

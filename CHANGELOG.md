@@ -6,6 +6,21 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-20
+
+### Added
+
+- `schedule install` sets up a launchd agent that runs the backup every hour, or every few hours with
+  `--every`, and `schedule uninstall` removes it again.
+- `backup --timestamp` prints the start time first, which makes log files easier to read.
+- `ps` shows the other chronocopy runs on your Mac and who holds a lock on the NAS, so that you can tell
+  why the disks are busy.
+
+### Fixed
+
+- A command such as `status` or `list` that you run during a backup no longer unmounts the NAS share under
+  it. The share now stays connected until the last run that uses it has finished.
+
 ## [0.0.2] - 2026-12-20
 
 ### Added

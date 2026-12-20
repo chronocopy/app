@@ -95,6 +95,8 @@ impl Env {
             .arg("--config")
             .arg(config)
             .args(arguments)
+            // Nothing a test runs may leave files in the real home folder.
+            .env("HOME", self.folder.path())
             .output()
             .unwrap();
         Run {

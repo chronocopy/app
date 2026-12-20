@@ -8,6 +8,7 @@ pub mod pattern;
 pub mod plan;
 pub mod refs;
 pub mod retention;
+pub mod schedule;
 pub mod size;
 pub mod smb;
 pub mod types;

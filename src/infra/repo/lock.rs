@@ -8,6 +8,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::Repo;
@@ -25,6 +26,24 @@ struct Owner {
     host: String,
     pid: u32,
     started_at: DateTime<Utc>,
+}
+
+/// What a lock is held for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Operation {
+    Backup,
+    /// `cleanup` or `purge`.
+    Maintenance,
+}
+
+/// A lock as another run sees it. What cannot be read from the file is `None`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Holder {
+    pub operation: Operation,
+    pub host: Option<String>,
+    pub pid: Option<u32>,
+    pub since: Option<DateTime<Utc>>,
 }
 
 /// Removes its lock files when dropped.
@@ -55,9 +74,24 @@ impl Lock {
     }
 }
 
+fn owner(bytes: &[u8]) -> Option<Owner> {
+    serde_json::from_slice(bytes).ok()
+}
+
+/// `None` if there is no lock at `path`.
+fn holder(path: &Path, operation: Operation, host: Option<String>) -> Result<Option<Holder>> {
+    let owner = match fs::read(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        bytes => owner(&bytes.with_context(|| format!("cannot read lock {}", path.display()))?),
+    };
+    Ok(Some(match owner {
+        Some(o) => Holder { operation, host: Some(o.host), pid: Some(o.pid), since: Some(o.started_at) },
+        None => Holder { operation, host, pid: None, since: None },
+    }))
+}
+
 fn locked(path: &Path) -> Failure {
-    let owner = fs::read(path).ok().and_then(|bytes| serde_json::from_slice::<Owner>(&bytes).ok());
-    let who = owner.map_or_else(
+    let who = fs::read(path).ok().and_then(|bytes| owner(&bytes)).map_or_else(
         || "another run".into(),
         |o| format!("{} (pid {}, since {})", o.host, o.pid, o.started_at.to_rfc3339()),
     );
@@ -75,6 +109,36 @@ impl Repo {
 
     fn host_lock(&self, host: &HostName) -> PathBuf {
         self.locks().join(format!("{host}{HOST_SUFFIX}"))
+    }
+
+    /// The lock file of every host that has one, with the host's name.
+    fn host_locks(&self) -> Result<Vec<(PathBuf, String)>> {
+        let mut locks = Vec::new();
+        for entry in fs::read_dir(self.locks())? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            // `._name` files are macOS metadata on SMB shares, not locks.
+            if let Some(host) = name.strip_suffix(HOST_SUFFIX).filter(|_| !name.starts_with("._")) {
+                locks.push((entry.path(), host.into()));
+            }
+        }
+        Ok(locks)
+    }
+
+    /// Who holds a lock right now, without taking one. A maintenance run is listed once.
+    pub fn lock_holders(&self) -> Result<Vec<Holder>> {
+        let maintenance = holder(&self.locks().join(MAINTENANCE), Operation::Maintenance, None)?;
+        let mut holders = Vec::new();
+        for (path, host) in self.host_locks()? {
+            let Some(found) = holder(&path, Operation::Backup, Some(host))? else { continue };
+            // A maintenance run holds its host lock too.
+            if !maintenance.as_ref().is_some_and(|m| m.host == found.host && m.pid == found.pid) {
+                holders.push(found);
+            }
+        }
+        holders.sort_by(|a, b| a.host.cmp(&b.host));
+        holders.extend(maintenance);
+        Ok(holders)
     }
 
     /// For `backup`. Takes its own lock before looking for the other one, so two cannot both pass.
@@ -97,13 +161,7 @@ impl Repo {
         lock.create(self.locks().join(MAINTENANCE), host, break_lock)?;
         lock.create(self.host_lock(host), host, break_lock)?;
         let ours = self.host_lock(host);
-        for entry in fs::read_dir(self.locks())? {
-            let entry = entry?;
-            let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
-            // `._name` files are macOS metadata on SMB shares, not locks.
-            if path == ours || name.starts_with("._") || !name.ends_with(HOST_SUFFIX) {
-                continue;
-            }
+        for (path, _) in self.host_locks()?.into_iter().filter(|(path, _)| path != &ours) {
             if !break_lock {
                 bail!(locked(&path));
             }
@@ -136,5 +194,29 @@ mod tests {
         assert!(repo.lock_for_backup(&a, false).is_ok());
         fs::write(repo.locks().join("._a.lock"), "macOS metadata").unwrap();
         assert!(repo.lock_for_maintenance(&b, false).is_ok());
+    }
+
+    #[test]
+    fn holders_are_listed_once_each() {
+        let folder = tempfile::tempdir().unwrap();
+        let repo = Repo::init(&folder.path().join("repo"), Utc::now()).unwrap();
+        let (a, b) = (HostName::parse("a").unwrap(), HostName::parse("b").unwrap());
+        let listed = || {
+            let holders = repo.lock_holders().unwrap();
+            holders.into_iter().map(|h| (h.operation, h.host, h.pid)).collect::<Vec<_>>()
+        };
+        let held = |operation, host: &str, pid| (operation, Some(host.to_string()), pid);
+        let us = Some(std::process::id());
+
+        fs::write(repo.locks().join("._a.lock"), "macOS metadata").unwrap();
+        assert_eq!(listed(), []);
+        let backups = (repo.lock_for_backup(&b, false).unwrap(), repo.lock_for_backup(&a, false).unwrap());
+        assert_eq!(listed(), [held(Operation::Backup, "a", us), held(Operation::Backup, "b", us)]);
+        drop(backups);
+        let maintenance = repo.lock_for_maintenance(&a, false).unwrap();
+        assert_eq!(listed(), [held(Operation::Maintenance, "a", us)]);
+        drop(maintenance);
+        fs::write(repo.host_lock(&a), "").unwrap();
+        assert_eq!(listed(), [held(Operation::Backup, "a", None)], "a lock that cannot be read still counts");
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "chronocopy"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 license = "MIT"
 description = "Back up folders to a NAS share with dated snapshots, and restore any file as it was"

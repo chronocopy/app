@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::domain::dates::DateSpec;
+use crate::domain::{dates::DateSpec, schedule::Every};
 
 const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
@@ -52,6 +52,9 @@ pub enum Command {
         /// Show the percentage and each file on stderr while it runs
         #[arg(long)]
         progress: bool,
+        /// Print the start time on stderr first, for log files
+        #[arg(long)]
+        timestamp: bool,
     },
     /// Show what the next backup would copy, without changing anything
     Diff(BackupArgs),
@@ -156,8 +159,13 @@ pub enum Command {
         #[command(flatten)]
         files: FileArgs,
     },
+    /// Show other chronocopy runs, on this Mac and on the NAS
+    Ps,
     /// Create the repository
     Init,
+    /// Run `backup` on a schedule with launchd
+    #[command(subcommand)]
+    Schedule(ScheduleCommand),
     /// Work with the config file
     #[command(subcommand)]
     Config(ConfigCommand),
@@ -170,6 +178,21 @@ pub enum Command {
         all: bool,
         command: Vec<String>,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ScheduleCommand {
+    /// Write and load the launchd agent; installing again replaces it
+    Install {
+        /// Hours between runs: 1, 2, 3, 4, 6, 8, 12 or 24
+        #[arg(long, value_name = "N", default_value = "1", value_parser = str::parse::<Every>)]
+        every: Every,
+        /// Show the agent file and change nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Unload and remove the launchd agent
+    Uninstall,
 }
 
 #[derive(Debug, Subcommand)]

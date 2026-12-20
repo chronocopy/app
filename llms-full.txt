@@ -41,7 +41,9 @@ Commands:
   ls         List files as they were at a date
   versions   Show when matching files changed
   restore    Copy files as they were into a folder; originals are never touched
+  ps         Show other chronocopy runs, on this Mac and on the NAS
   init       Create the repository
+  schedule   Run `backup` on a schedule with launchd
   config     Work with the config file
   llm-guide  Print the whole reference, for AI agents
   help       Print help for a command
@@ -94,6 +96,9 @@ Options:
 
       --progress
           Show the percentage and each file on stderr while it runs
+
+      --timestamp
+          Print the start time on stderr first, for log files
 
   -h, --help
           Print help
@@ -385,12 +390,108 @@ Options:
           Print help
 ```
 
+## `chronocopy ps`
+
+```text
+Show other chronocopy runs, on this Mac and on the NAS
+
+Usage: chronocopy ps [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
 ## `chronocopy init`
 
 ```text
 Create the repository
 
 Usage: chronocopy init [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy schedule`
+
+```text
+Run `backup` on a schedule with launchd
+
+Usage: chronocopy schedule [OPTIONS] <COMMAND>
+
+Commands:
+  install    Write and load the launchd agent; installing again replaces it
+  uninstall  Unload and remove the launchd agent
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy schedule install`
+
+```text
+Write and load the launchd agent; installing again replaces it
+
+Usage: chronocopy schedule install [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --every <N>
+          Hours between runs: 1, 2, 3, 4, 6, 8, 12 or 24
+
+          [default: 1]
+
+      --dry-run
+          Show the agent file and change nothing
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy schedule uninstall`
+
+```text
+Unload and remove the launchd agent
+
+Usage: chronocopy schedule uninstall [OPTIONS]
 
 Options:
       --config <FILE>
@@ -1909,6 +2010,124 @@ The `diff` command prints the same document as `backup` does, but with the schem
 ```
 
 
+## `chronocopy.ps/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PsReport",
+  "type": "object",
+  "properties": {
+    "local": {
+      "description": "The other chronocopy processes of this machine.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LocalRun"
+      }
+    },
+    "repository": {
+      "description": "`null` if the repository could not be looked at.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/RepositoryLock"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "local",
+    "warnings"
+  ],
+  "$defs": {
+    "LocalRun": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "The program and its arguments.",
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pid",
+        "started_at",
+        "command"
+      ]
+    },
+    "Operation": {
+      "description": "What a lock is held for.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "backup"
+          ]
+        },
+        {
+          "description": "`cleanup` or `purge`.",
+          "type": "string",
+          "const": "maintenance"
+        }
+      ]
+    },
+    "RepositoryLock": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "operation": {
+          "$ref": "#/$defs/Operation"
+        },
+        "pid": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "stale": {
+          "description": "A lock of this host whose process is gone.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "operation",
+        "stale"
+      ]
+    }
+  }
+}
+```
+
+
 ## `chronocopy.init/1`
 
 ```json
@@ -2070,6 +2289,94 @@ The `diff` command prints the same document as `backup` does, but with the schem
 }
 ```
 
+
+## `chronocopy.schedule-install/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScheduleInstallReport",
+  "type": "object",
+  "properties": {
+    "agent": {
+      "description": "The content of the agent file.",
+      "type": "string"
+    },
+    "command": {
+      "description": "What the agent runs, the program first.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "every_hours": {
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    },
+    "log": {
+      "description": "Where the output of the runs goes.",
+      "type": "string"
+    },
+    "plist": {
+      "description": "The agent file.",
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "dry_run",
+    "plist",
+    "command",
+    "log",
+    "every_hours",
+    "agent",
+    "warnings"
+  ]
+}
+```
+
+
+## `chronocopy.schedule-uninstall/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScheduleUninstallReport",
+  "type": "object",
+  "properties": {
+    "plist": {
+      "description": "The agent file.",
+      "type": "string"
+    },
+    "removed": {
+      "description": "`false` if nothing was scheduled.",
+      "type": "boolean"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "plist",
+    "removed",
+    "warnings"
+  ]
+}
+```
+
 # Recipes
 
 This page collects the tasks that people most often want to carry out with chronocopy. Files are
@@ -2129,6 +2436,25 @@ This shows what the next backup would copy, without actually copying anything.
 
 ```bash
 chronocopy diff
+```
+
+## Back up automatically
+
+This installs a launchd agent that runs the backup every 4 hours, and the second command removes it
+again. Leave out `--every` to back up every hour.
+
+```bash
+chronocopy schedule install --every 4
+chronocopy schedule uninstall
+```
+
+## See why the NAS is busy
+
+This lists the other chronocopy processes on this Mac, and the computers that are backing up or deleting
+old data right now.
+
+```bash
+chronocopy ps
 ```
 
 ## Find when a file changed

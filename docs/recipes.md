@@ -59,6 +59,25 @@ This shows what the next backup would copy, without actually copying anything.
 chronocopy diff
 ```
 
+## Back up automatically
+
+This installs a launchd agent that runs the backup every 4 hours, and the second command removes it
+again. Leave out `--every` to back up every hour.
+
+```bash
+chronocopy schedule install --every 4
+chronocopy schedule uninstall
+```
+
+## See why the NAS is busy
+
+This lists the other chronocopy processes on this Mac, and the computers that are backing up or deleting
+old data right now.
+
+```bash
+chronocopy ps
+```
+
 ## Find when a file changed
 
 You do not need to know exactly where a file is in order to look up its history, because a pattern will

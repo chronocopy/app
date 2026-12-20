@@ -20,7 +20,9 @@ Commands:
   ls         List files as they were at a date
   versions   Show when matching files changed
   restore    Copy files as they were into a folder; originals are never touched
+  ps         Show other chronocopy runs, on this Mac and on the NAS
   init       Create the repository
+  schedule   Run `backup` on a schedule with launchd
   config     Work with the config file
   llm-guide  Print the whole reference, for AI agents
   help       Print help for a command
@@ -73,6 +75,9 @@ Options:
 
       --progress
           Show the percentage and each file on stderr while it runs
+
+      --timestamp
+          Print the start time on stderr first, for log files
 
   -h, --help
           Print help
@@ -364,12 +369,108 @@ Options:
           Print help
 ```
 
+## `chronocopy ps`
+
+```text
+Show other chronocopy runs, on this Mac and on the NAS
+
+Usage: chronocopy ps [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
 ## `chronocopy init`
 
 ```text
 Create the repository
 
 Usage: chronocopy init [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy schedule`
+
+```text
+Run `backup` on a schedule with launchd
+
+Usage: chronocopy schedule [OPTIONS] <COMMAND>
+
+Commands:
+  install    Write and load the launchd agent; installing again replaces it
+  uninstall  Unload and remove the launchd agent
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy schedule install`
+
+```text
+Write and load the launchd agent; installing again replaces it
+
+Usage: chronocopy schedule install [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --every <N>
+          Hours between runs: 1, 2, 3, 4, 6, 8, 12 or 24
+
+          [default: 1]
+
+      --dry-run
+          Show the agent file and change nothing
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy schedule uninstall`
+
+```text
+Unload and remove the launchd agent
+
+Usage: chronocopy schedule uninstall [OPTIONS]
 
 Options:
       --config <FILE>
