@@ -6,6 +6,12 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `backup`, `restore` and `check` show their progress by default. `--no-progress` turns it off and
+  replaces `--progress`; `--json` and `--dry-run` also stay quiet. Scheduled backups pass
+  `--no-progress`, so the log does not get a line per file.
+
 ### Added
 
 - `verbose = true` in `[smb]` prints what the connection does on stderr, with the time of each step:

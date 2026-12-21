@@ -21,7 +21,7 @@ const VERSION: &str = concat!(
 // One wording per flag that several commands have, so that they cannot drift apart.
 const DRY_RUN: &str = "Show what would happen and change nothing";
 const BACKUP_DRY_RUN: &str = "Show what would happen and change nothing; same as `diff`";
-const PROGRESS: &str = "Show the percentage and each file on stderr while it runs";
+const NO_PROGRESS: &str = "Do not show the percentage and each file on stderr while it runs";
 const BREAK_LOCK: &str = "Clear a lock left by a crashed run; look at `chronocopy ps` first";
 const BREAK_LOCKS: &str = "Clear locks left by crashed runs; look at `chronocopy ps` first";
 const MAX_AGE: &str = "Exit with code 5 if the newest snapshot is older than this, such as 26h or 2d. A backup that \
@@ -58,8 +58,8 @@ pub enum Command {
         options: BackupArgs,
         #[arg(long, help = BREAK_LOCK)]
         break_lock: bool,
-        #[arg(long, help = PROGRESS)]
-        progress: bool,
+        #[arg(long, help = NO_PROGRESS)]
+        no_progress: bool,
         /// Print the start time on stderr first, for log files
         #[arg(long)]
         timestamp: bool,
@@ -76,8 +76,8 @@ pub enum Command {
         /// Only check that each file exists with the right size
         #[arg(long)]
         quick: bool,
-        #[arg(long, help = PROGRESS)]
-        progress: bool,
+        #[arg(long, help = NO_PROGRESS)]
+        no_progress: bool,
     },
     /// Delete history older than the retention period
     Cleanup {
@@ -145,8 +145,8 @@ pub enum Command {
         overwrite: bool,
         #[arg(long, help = DRY_RUN)]
         dry_run: bool,
-        #[arg(long, help = PROGRESS)]
-        progress: bool,
+        #[arg(long, help = NO_PROGRESS)]
+        no_progress: bool,
         #[command(flatten)]
         files: FileArgs,
     },
@@ -295,7 +295,7 @@ mod tests {
         let allowed = |id: &str| -> &[&str] {
             match id {
                 "dry_run" => &[DRY_RUN, BACKUP_DRY_RUN],
-                "progress" => &[PROGRESS],
+                "no_progress" => &[NO_PROGRESS],
                 "break_lock" => &[BREAK_LOCK, BREAK_LOCKS],
                 "max_age" => &[MAX_AGE],
                 _ => &[],

@@ -268,9 +268,9 @@ fn without_repository(command: &Command, path: &Path, no_mount: bool, json: bool
 fn with_repository(command: Command, context: Context, path: &Path, json: bool) -> Result<Exit> {
     let now = Utc::now();
     Ok(match command {
-        Command::Backup { dry_run, options, break_lock, progress, .. } => {
+        Command::Backup { dry_run, options, break_lock, no_progress, .. } => {
             let options = backup_options(&options, dry_run, break_lock, now);
-            let context = context.showing_progress(progress && !dry_run);
+            let context = context.showing_progress(!(no_progress || dry_run || json));
             emit(&context.with_session(|s| backup::run(s, options))?, json)
         }
         Command::Diff(options) => {
@@ -278,8 +278,8 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             emit(&context.with_session(|s| backup::run(s, options))?, json)
         }
         Command::Status { max_age } => emit(&context.with_session(|s| status::run(s, now, max_age))?, json),
-        Command::Check { quick, progress } => {
-            emit(&context.showing_progress(progress).with_session(|s| check::run(s, quick))?, json)
+        Command::Check { quick, no_progress } => {
+            emit(&context.showing_progress(!(no_progress || json)).with_session(|s| check::run(s, quick))?, json)
         }
         Command::Cleanup { keep_days, dry_run, yes, break_lock } => {
             confirm::cleanup(dry_run, yes)?;
@@ -303,11 +303,11 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             let options = history::VersionsOptions { selector, all, since };
             emit(&context.with_session(|s| history::versions(s, &options))?, json)
         }
-        Command::Restore { state, to, overwrite, dry_run, progress, files } => {
+        Command::Restore { state, to, overwrite, dry_run, no_progress, files } => {
             let selector = Selector::new(&files.patterns, &files.exclude)?;
             let (date, version, deleted) = (state.date, state.version, state.deleted);
             let options = restore::Options { date, version, deleted, to, selector, overwrite, dry_run };
-            let context = context.showing_progress(progress && !dry_run);
+            let context = context.showing_progress(!(no_progress || dry_run || json));
             emit(&context.with_session(|s| restore::run(s, &options))?, json)
         }
         Command::Repo(RepoCommand::Init) => {

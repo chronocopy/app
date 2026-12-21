@@ -48,7 +48,7 @@ else
     echo "Stopped. Nothing was backed up."
     exit
   fi
-  step backup --progress
+  step backup
 fi
 
 step snapshots

@@ -111,7 +111,7 @@ scripts/try.sh
 ```
 
 The script also accepts any chronocopy command, so you can run something like
-`scripts/try.sh backup --progress` through it.
+`scripts/try.sh backup` through it.
 
 ## Dev mode, where everything runs again by itself
 

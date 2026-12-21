@@ -146,7 +146,7 @@ fn another_client_sees_the_lock_of_a_running_backup() {
     env.write("config-b.toml", &config);
     assert!(second.path().join("repo/repo.toml").exists());
 
-    let mut running = Running::spawn(env, &["--json", "backup", "--progress"]);
+    let mut running = Running::spawn(env, &["backup"]);
     running.after_files(2);
     let refused = env.run_with(&env.path("config-b.toml"), &["--json", "backup"]).exits(1);
     assert_eq!(code(&refused), "locked", "{}{}", refused.out, refused.err);
@@ -177,7 +177,7 @@ fn the_connection_drops(drop_it: impl FnOnce(&Samba), bring_back: impl FnOnce(&S
     let mut world = World::new(Storage::Disk);
     many_files(&world.env);
 
-    let mut running = Running::spawn(&world.env, &["--json", "backup", "--progress"]);
+    let mut running = Running::spawn(&world.env, &["backup"]);
     running.after_files(2);
     drop_it(&world.samba);
     let failed = running.finish_within(patience);
@@ -282,7 +282,7 @@ fn ctrl_c_mid_backup_stops_cleanly_and_the_next_run_finishes() {
     let env = &world.env;
     many_files(env);
 
-    let mut running = Running::spawn(env, &["--json", "backup", "--progress"]);
+    let mut running = Running::spawn(env, &["backup"]);
     running.after_files(2);
     running.signal("INT", 1);
     let stopped = running.finish();
@@ -306,7 +306,7 @@ fn the_run_dies(how: impl FnOnce(&Running)) {
     let env = &world.env;
     many_files(env);
 
-    let mut running = Running::spawn(env, &["--json", "backup", "--progress"]);
+    let mut running = Running::spawn(env, &["backup"]);
     // Every small file is done, so the big one is being copied.
     running.after_files(SMALL_FILES);
     how(&running);

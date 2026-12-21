@@ -22,7 +22,7 @@ pub struct Running {
 }
 
 impl Running {
-    /// Start with `--progress`, whose finished-file lines are what `after_files` counts.
+    /// Progress is on by default, and its finished-file lines are what `after_files` counts.
     pub fn spawn(env: &Env, arguments: &[&str]) -> Self {
         let mut child = env.command(arguments).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let stderr = child.stderr.take().unwrap();
