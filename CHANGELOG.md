@@ -6,6 +6,8 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-12-21
+
 ### Added
 
 - `snapshots` and `status` take `--max-age`, such as `26h` or `2d`, and exit with the new code 5 when the
@@ -21,7 +23,6 @@ All notable changes to chronocopy are listed here. The format follows
 - `check` also reads and verifies every snapshot manifest and inventory, in `--quick` and in the full mode,
   and warns when a host's inventory is behind its newest snapshot, which an interrupted backup leaves. The
   report has a new `manifests` count.
-
 - `schedule log` shows the output of scheduled runs, the newest 5 by default (`-n N`, `--all`). `--failed`
   keeps only runs that ended in an error, `--follow` keeps printing new output, and `--json` has the runs.
 
