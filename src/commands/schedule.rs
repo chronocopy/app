@@ -113,7 +113,7 @@ pub fn install(options: &Options) -> Result<ScheduleInstallReport> {
     let config = std::path::absolute(&options.config).context("invalid config path")?;
     let mut command = vec![text_of(&program)?, "--config".into(), text_of(&config)?];
     command.extend(options.no_mount.then(|| "--no-mount".into()));
-    command.extend(["backup".into(), "--timestamp".into()]);
+    command.extend(["backup".into(), "--timestamp".into(), "--no-progress".into()]);
 
     let paths = launchd::paths()?;
     let log = text_of(&paths.log)?;

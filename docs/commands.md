@@ -71,8 +71,8 @@ Options:
       --break-lock
           Clear a lock left by a crashed run; look at `chronocopy ps` first
 
-      --progress
-          Show the percentage and each file on stderr while it runs
+      --no-progress
+          Do not show the percentage and each file on stderr while it runs
 
       --timestamp
           Print the start time on stderr first, for log files
@@ -149,8 +149,8 @@ Options:
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
-      --progress
-          Show the percentage and each file on stderr while it runs
+      --no-progress
+          Do not show the percentage and each file on stderr while it runs
 
       --json
           Print the result as one JSON document on stdout
@@ -363,8 +363,8 @@ Options:
       --dry-run
           Show what would happen and change nothing
 
-      --progress
-          Show the percentage and each file on stderr while it runs
+      --no-progress
+          Do not show the percentage and each file on stderr while it runs
 
       --exclude <PATTERN>
           Leave these out, as <source>/<glob>

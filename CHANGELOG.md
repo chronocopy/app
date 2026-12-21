@@ -6,6 +6,23 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-21
+
+### Changed
+
+- `backup`, `restore` and `check` show their progress by default. `--no-progress` turns it off and
+  replaces `--progress`; `--json` and `--dry-run` also stay quiet. Scheduled backups pass
+  `--no-progress`, so the log does not get a line per file.
+
+### Added
+
+- `folders = [...]` adds plain folders without a `[[source]]` section each. A folder is named after
+  its last folder name, in lower case (`~/Pictures` is `pictures`); two folders with the same name are
+  an error, and a `[[source]]` with a `name` can be used instead.
+- `verbose = true` in `[smb]` prints what the connection does on stderr, with the time of each step:
+  connecting, retries, how long connecting took, and the disconnect, or why the share was left mounted.
+  Stdout and `--json` are unchanged.
+
 ## [0.0.6] - 2026-12-21
 
 ### Added

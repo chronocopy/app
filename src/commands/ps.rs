@@ -11,6 +11,7 @@ use super::{local_time, report, session::Link};
 use crate::infra::{
     config::{Config, Location},
     interrupt::Interrupt,
+    mount::Notify,
     processes,
     repo::{
         Repo,
@@ -55,13 +56,14 @@ struct Nas {
 }
 
 impl Nas {
-    fn read(mut config: Config, no_mount: bool, interrupt: &Interrupt) -> Result<Self> {
+    fn read(mut config: Config, no_mount: bool, interrupt: &Interrupt, notify: Notify) -> Result<Self> {
         // Asking should answer soon, also when the NAS is off.
         if let Location::Smb(smb) = &mut config.location {
             smb.retries = 0;
         }
         // An existing mount is used as it is: a running backup may depend on it, so it must stay.
-        let link = Link::open(&config, true, interrupt).or_else(|_| Link::open(&config, no_mount, interrupt))?;
+        let link = Link::open(&config, true, interrupt, notify)
+            .or_else(|_| Link::open(&config, no_mount, interrupt, notify))?;
         let repo = Repo::open(&link.root)?;
         let holders = repo.lock_holders()?;
         Ok(Self { link, repo, host: config.host.to_string(), holders })
@@ -69,9 +71,15 @@ impl Nas {
 }
 
 /// A config that did not load is a warning here: the local processes can be listed without one.
-pub fn run(config: Result<Config>, no_mount: bool, interrupt: &Interrupt, now: DateTime<Utc>) -> Result<PsReport> {
+pub fn run(
+    config: Result<Config>,
+    no_mount: bool,
+    interrupt: &Interrupt,
+    notify: Notify,
+    now: DateTime<Utc>,
+) -> Result<PsReport> {
     let asked = Instant::now();
-    let nas = config.and_then(|config| Nas::read(config, no_mount, interrupt));
+    let nas = config.and_then(|config| Nas::read(config, no_mount, interrupt, notify));
     interrupt.check()?;
     // Listed after the locks were read, so the process of every live lock is in it.
     let running = processes::others()?;
@@ -93,7 +101,7 @@ pub fn run(config: Result<Config>, no_mount: bool, interrupt: &Interrupt, now: D
                     RepositoryLock { operation, host, pid, since: since.map(local_time), stale }
                 })
                 .collect();
-            warnings.extend(nas.link.close());
+            warnings.extend(nas.link.close(notify));
             Some(locks)
         }
         Err(error) => {

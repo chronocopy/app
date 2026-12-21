@@ -4,34 +4,34 @@
 <style>
 text{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace;white-space:pre}
 .o{fill:#F4F1EA}.c{fill:#F4F1EA;font-weight:600}.p{fill:#F0A43A}.t{fill:#9AA0AA;font-size:12px}
-.a{animation-duration:15.085s;animation-iteration-count:infinite;animation-timing-function:step-end}
+.a{animation-duration:14.700000000000001s;animation-iteration-count:infinite;animation-timing-function:step-end}
 .blink{animation:blink 1.1s step-end infinite}
 @keyframes blink{50%{opacity:0}}
-@keyframes m0{0%,5.635%{transform:translateX(0);animation-timing-function:steps(15,start)}9.115%,100%{transform:translateX(117px)}}
-@keyframes c0{0%{opacity:0}3.977%{opacity:1}12.098%{opacity:0}}
-@keyframes r0{0%{opacity:0}3.977%{opacity:1}}
-@keyframes r1{0%{opacity:0}12.098%{opacity:1}}
-@keyframes r2{0%{opacity:0}12.43%{opacity:1}}
-@keyframes r3{0%{opacity:0}12.761%{opacity:1}}
-@keyframes r4{0%{opacity:0}13.092%{opacity:1}}
-@keyframes r5{0%{opacity:0}13.424%{opacity:1}}
-@keyframes r6{0%{opacity:0}13.755%{opacity:1}}
-@keyframes r7{0%{opacity:0}14.087%{opacity:1}}
-@keyframes r8{0%{opacity:0}14.418%{opacity:1}}
-@keyframes m9{0%,23.699%{transform:translateX(0);animation-timing-function:steps(28,start)}30.196%,100%{transform:translateX(218.4px)}}
-@keyframes c9{0%{opacity:0}22.042%{opacity:1}33.179%{opacity:0}}
-@keyframes r9{0%{opacity:0}22.042%{opacity:1}}
-@keyframes r10{0%{opacity:0}33.179%{opacity:1}}
-@keyframes r11{0%{opacity:0}35.035%{opacity:1}}
-@keyframes r12{0%{opacity:0}36.891%{opacity:1}}
-@keyframes r13{0%{opacity:0}38.747%{opacity:1}}
-@keyframes r14{0%{opacity:0}40.603%{opacity:1}}
-@keyframes r15{0%{opacity:0}42.459%{opacity:1}}
-@keyframes r16{0%{opacity:0}51.608%{opacity:1}}
-@keyframes r17{0%{opacity:0}51.939%{opacity:1}}
-@keyframes r18{0%{opacity:0}52.27%{opacity:1}}
-@keyframes r19{0%{opacity:0}52.602%{opacity:1}}
-@keyframes r20{0%{opacity:0}60.225%{opacity:1}}
+@keyframes m0{0%,5.782%{transform:translateX(0);animation-timing-function:steps(15,start)}9.354%,100%{transform:translateX(117px)}}
+@keyframes c0{0%{opacity:0}4.082%{opacity:1}12.415%{opacity:0}}
+@keyframes r0{0%{opacity:0}4.082%{opacity:1}}
+@keyframes r1{0%{opacity:0}12.415%{opacity:1}}
+@keyframes r2{0%{opacity:0}12.755%{opacity:1}}
+@keyframes r3{0%{opacity:0}13.095%{opacity:1}}
+@keyframes r4{0%{opacity:0}13.435%{opacity:1}}
+@keyframes r5{0%{opacity:0}13.776%{opacity:1}}
+@keyframes r6{0%{opacity:0}14.116%{opacity:1}}
+@keyframes r7{0%{opacity:0}14.456%{opacity:1}}
+@keyframes r8{0%{opacity:0}14.796%{opacity:1}}
+@keyframes m9{0%,24.32%{transform:translateX(0);animation-timing-function:steps(17,start)}28.367%,100%{transform:translateX(132.6px)}}
+@keyframes c9{0%{opacity:0}22.619%{opacity:1}31.429%{opacity:0}}
+@keyframes r9{0%{opacity:0}22.619%{opacity:1}}
+@keyframes r10{0%{opacity:0}31.429%{opacity:1}}
+@keyframes r11{0%{opacity:0}33.333%{opacity:1}}
+@keyframes r12{0%{opacity:0}35.238%{opacity:1}}
+@keyframes r13{0%{opacity:0}37.143%{opacity:1}}
+@keyframes r14{0%{opacity:0}39.048%{opacity:1}}
+@keyframes r15{0%{opacity:0}40.952%{opacity:1}}
+@keyframes r16{0%{opacity:0}50.34%{opacity:1}}
+@keyframes r17{0%{opacity:0}50.68%{opacity:1}}
+@keyframes r18{0%{opacity:0}51.02%{opacity:1}}
+@keyframes r19{0%{opacity:0}51.361%{opacity:1}}
+@keyframes r20{0%{opacity:0}59.184%{opacity:1}}
 @media (prefers-reduced-motion:reduce){.a,.blink{animation:none!important}}
 </style>
 <rect width="551" height="498" rx="10" fill="#16191F"/>
@@ -54,8 +54,8 @@ text{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',mon
 <text x="22" y="234" class="o a" textLength="491.4" xml:space="preserve" style="animation-name:r8">To transfer: 5 files, 3.8 MB (history 3.8 MB, current only 0 B)</text>
 <g class="a" style="animation-name:r9">
 <text x="22" y="254" class="p" textLength="15.6" xml:space="preserve">$ </text>
-<text x="37.6" y="254" class="c" textLength="218.4" xml:space="preserve">chronocopy backup --progress</text>
-<g class="a" style="transform:translateX(218.4px);animation-name:m9"><rect x="37.6" y="242" width="222.4" height="18" fill="#16191F"/>
+<text x="37.6" y="254" class="c" textLength="132.6" xml:space="preserve">chronocopy backup</text>
+<g class="a" style="transform:translateX(132.6px);animation-name:m9"><rect x="37.6" y="242" width="136.6" height="18" fill="#16191F"/>
 <rect class="a" x="37.6" y="243" width="7.8" height="16" fill="#F0A43A" style="opacity:0;animation-name:c9"/></g>
 </g>
 <text x="22" y="274" class="o a" textLength="132.6" xml:space="preserve" style="animation-name:r10">Scanning sources…</text>

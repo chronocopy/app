@@ -1,4 +1,4 @@
-//! `--progress`: one line on stderr per finished file and, on a terminal, a live line below it.
+//! Progress, unless `--no-progress`: one line on stderr per finished file and, on a terminal, a live line below it.
 
 use std::{
     io::{self, IsTerminal, Write},

@@ -420,19 +420,25 @@ fn progress_goes_to_stderr_and_leaves_the_report_alone() {
     env.write("docs/twin.txt", "small");
     env.write("docs/big.bin", &"large ".repeat(500_000));
 
-    let dry = env.run(&["backup", "--dry-run", "--progress"]).exits(0);
+    let dry = env.run(&["backup", "--dry-run"]).exits(0);
     assert!(dry.err.is_empty(), "{}", dry.err);
-    let backup = env.run(&["--json", "backup", "--progress"]).exits(0);
-    assert_eq!(backup.json()["schema"], "chronocopy.backup/1");
+    // `--json` keeps stderr quiet too.
+    let quiet = env.run(&["--json", "backup", "--rehash"]).exits(0);
+    assert_eq!(quiet.json()["schema"], "chronocopy.backup/1");
+    assert!(quiet.err.is_empty(), "{}", quiet.err);
+    let hidden = env.run(&["backup", "--rehash", "--no-progress"]).exits(0);
+    assert!(hidden.err.is_empty(), "{}", hidden.err);
+    let backup = env.run(&["backup", "--rehash"]).exits(0);
     assert!(backup.err.contains("Scanning sources"), "{}", backup.err);
     assert!(backup.err.contains("docs/twin.txt  (already stored)"), "{}", backup.err);
     assert!(backup.err.contains("[100%]"), "{}", backup.err);
     // A pipe gets whole lines only, without the live line or its escape codes.
     assert!(!backup.err.contains(['\r', '\x1b']));
 
-    for check in [&["check"][..], &["--json", "check"], &["check", "--quick"]] {
-        let plain = env.run(check).exits(0);
-        let shown = env.run(&[check, &["--progress"]].concat()).exits(0);
+    for check in [&["check"][..], &["check", "--quick"]] {
+        let plain = env.run(&[check, &["--no-progress"]].concat()).exits(0);
+        assert!(plain.err.is_empty(), "{}", plain.err);
+        let shown = env.run(check).exits(0);
         assert_eq!(shown.out, plain.out);
         assert!(shown.err.contains("[100%]") && shown.err.contains("testmac: docs/big.bin"), "{}", shown.err);
     }
@@ -441,12 +447,13 @@ fn progress_goes_to_stderr_and_leaves_the_report_alone() {
         let to = env.to(to);
         env.run(&[&["restore", "--date", "latest", "--to", &to][..], extra].concat())
     };
-    let plain = restore("plain", &[]).exits(0);
-    let shown = restore("shown", &["--progress"]).exits(0);
+    let plain = restore("plain", &["--no-progress"]).exits(0);
+    assert!(plain.err.is_empty(), "{}", plain.err);
+    let shown = restore("shown", &[]).exits(0);
     assert_eq!(shown.out.replace("shown", "plain"), plain.out);
     assert!(shown.err.contains("[100%]") && shown.err.contains("docs/a.txt"), "{}", shown.err);
     // Skipped files still count, so the percentage ends where it should.
-    let again = restore("shown", &["--progress"]).exits(2);
+    let again = restore("shown", &[]).exits(2);
     assert!(again.err.contains("docs/a.txt  (skipped)") && again.err.contains("[100%]"), "{}", again.err);
 }
 
@@ -547,7 +554,10 @@ fn schedule_install_shows_the_agent_it_would_write() {
     assert_eq!(report["every_hours"], 4);
     let command: Vec<_> = report["command"].as_array().unwrap().iter().map(|part| part.as_str().unwrap()).collect();
     assert!(command[0].ends_with("chronocopy"), "{command:?}");
-    assert_eq!(command[1..], ["--config", env.to("config.toml").as_str(), "--no-mount", "backup", "--timestamp"]);
+    assert_eq!(
+        command[1..],
+        ["--config", env.to("config.toml").as_str(), "--no-mount", "backup", "--timestamp", "--no-progress"]
+    );
     assert!(report["agent"].as_str().unwrap().contains(command[0]));
 
     let wrong = env.run(&["schedule", "install", "--every", "5", "--dry-run"]).exits(1);
@@ -701,6 +711,28 @@ fn an_unreachable_share_fails_cleanly_without_showing_the_password() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn smb_verbose_prints_the_connection_on_stderr_only() {
+    let env = Env::new();
+    for verbose in [true, false] {
+        let smb = format!(
+            "[smb]\nhost = \"127.0.0.1:1\"\nshare = \"backup\"\nuser = \"tester\"\npassword = \"not-a-real-pw\"\n\
+             mount_point = {:?}\nconnect_timeout = \"5s\"\nretries = 0\nverbose = {verbose}\n",
+            env.to("mnt")
+        );
+        env.configure(&smb);
+        let text = env.read("config.toml");
+        let without_repo: Vec<_> = text.lines().filter(|line| !line.starts_with("repo =")).collect();
+        env.write("config.toml", &without_repo.join("\n"));
+
+        let run = env.run(&["--json", "backup"]).exits(1);
+        assert_eq!(run.json()["code"], "unreachable", "{}{}", run.out, run.err);
+        assert_eq!(run.err.contains("smb: connecting to smb://tester@127.0.0.1:1/backup"), verbose, "{}", run.err);
+        assert!(!run.out.contains(" smb: ") && !format!("{}{}", run.out, run.err).contains("not-a-real-pw"));
+    }
+}
+
 #[test]
 fn config_edit_opens_the_file_and_checks_it_afterwards() {
     let env = Env::new();
@@ -741,4 +773,22 @@ fn config_edit_and_reveal_need_the_file_but_path_does_not() {
     assert_eq!(run(&["config", "path"]).exits(0).out, format!("{}\n", missing.display()));
     let found = env.run(&["--json", "config", "path"]).exits(0).json();
     assert_eq!(found["exists"], true);
+}
+
+#[test]
+fn plain_folders_are_backed_up_under_their_lowercase_name() {
+    let env = Env::new();
+    env.write("Pics/cat.jpg", "meow");
+    env.write("Pics/.DS_Store", "junk");
+    let text = format!(
+        "repo = {:?}\nhost = \"testmac\"\nexclude = [\".DS_Store\"]\nfolders = [{:?}]\n",
+        env.repo(),
+        env.path("Pics")
+    );
+    fs::write(env.path("config.toml"), text).unwrap();
+
+    env.run(&["backup"]).exits(0);
+    env.run(&["restore", "--date", "~0", "--to", &env.to("back"), "pics/**"]).exits(0);
+    assert_eq!(env.read("back/pics/cat.jpg"), "meow");
+    assert!(!env.exists("back/pics/.DS_Store"), "the global exclude applies");
 }

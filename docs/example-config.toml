@@ -5,6 +5,9 @@ repo = "/Volumes/backup/chronocopy"
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 
+# Plain folders, no [[source]] section needed: named after the last folder name, in lower case.
+# folders = ["~/Pictures", "~/Music"]        # sources `pictures` and `music`
+
 [[source]]
 name = "dev"
 path = "~/Development"
@@ -35,3 +38,4 @@ keep_days = 90            # default for `cleanup`
 # path = "chronocopy"                # folder inside the share
 # connect_timeout = "30s"
 # retries = 3
+# verbose = false                    # true: print connect and disconnect lines on stderr

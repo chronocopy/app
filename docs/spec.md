@@ -95,6 +95,8 @@ repo = "/Volumes/backup/chronocopy"
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 
+folders = ["~/Pictures", "~/Music"]          # plain folders: sources `pictures` and `music`
+
 [[source]]
 name = "dev"
 path = "~/Development"
@@ -117,6 +119,8 @@ iso = "0"
 [retention]
 keep_days = 90                    # default for `cleanup`; --keep-days overrides it
 ```
+
+**Plain folders.** `folders` lists folders that need no rules of their own, without a `[[source]]` section each. Such a folder is a source like any other, with only the global `exclude` applied, and its name is the last part of its path in lower case (`~/Pictures` is `pictures`). It can be mixed with `[[source]]` sections; the `folders` come first. If two sources would get the same name, or a path has no usable last part (`/`), the config is rejected and says to use a `[[source]]` with an explicit `name`. Names are never made up or renamed automatically, because a changed name would leave a source's history behind under the old one.
 
 `chronocopy config check` validates the file and prints the resolved sources and patterns.
 
@@ -155,6 +159,7 @@ path = "chronocopy"                # folder inside the share that holds the repo
 # mount_point = "~/.chronocopy/mnt/backup"   # default; private, hidden from Finder
 connect_timeout = "30s"
 retries = 3
+verbose = false                    # true: print connect and disconnect lines on stderr
 ```
 
 Set either `repo` (a path that is already mounted, chronocopy never mounts or unmounts it) or `[smb]`, not both. `--no-mount` on any command uses an existing mount of the same share instead of connecting.
@@ -176,6 +181,7 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 - **Timeouts and retry.** Connecting gives up after `connect_timeout` and retries `retries` times with growing pauses (2 s, 5 s, 10 s). The soft mount makes file operations fail instead of hanging when the NAS drops off; a failed copy is retried once, then the run stops cleanly without writing a snapshot.
 - **Password hygiene.** If the config file holds a password and its permissions are wider than `0600`, every command prints a warning with the `chmod 600` fix. The password is never printed: `config check` shows it as `********`, and errors and logs show `smb://csaba@nas.local/backup`, never the password.
 - **Mount point.** Defaults to `~/.chronocopy/mnt/<share>`, created with mode `0700`, so the share does not appear in `/Volumes` or the Finder sidebar while a backup runs.
+- **Connection log.** With `verbose = true` in `[smb]`, every command that connects prints one line per step on stderr, each starting with the local time: `smb: connecting to smb://csaba@nas.local/backup`, `smb: attempt 1 failed (<reason>), retrying in 2s`, `smb: connected in 7.1s, attempt 2, at <mount point>` (or `smb: already mounted at <mount point>, using it`), and at the end `smb: disconnecting` and `smb: disconnected in 0.4s`, or `smb: left mounted at <mount point> (<why>)` when another run still uses the share, the mount is not chronocopy's own, or `--no-mount` was given. Stdout is never touched, so `--json` still prints one document, and the lines reach the log of scheduled runs. They never contain the password. A share that fails to unmount is still reported by the usual `warning:` line.
 - **Test.** `chronocopy config check --connect` mounts, checks that `repo.toml` is readable and writable, and unmounts.
 - **Later: Keychain.** Stage 2 can add `password_source = "keychain"`, reading the password from the macOS Keychain so the config holds no secret. The plain-text `password` stays supported.
 
@@ -212,7 +218,7 @@ Further flags: `restore --overwrite` replaces files that already exist under `--
 
 **Scheduling.** `schedule install` writes `~/Library/LaunchAgents/com.chronocopy.backup.plist` and loads it with `launchctl`, one agent per user, so installing again replaces it.
 
-- The agent runs the binary that installed it: `<binary> --config <absolute path> [--no-mount] backup --timestamp`, without a shell. The path is not resolved through symlinks.
+- The agent runs the binary that installed it: `<binary> --config <absolute path> [--no-mount] backup --timestamp --no-progress`, without a shell, so that the log does not get a line per file. The path is not resolved through symlinks.
 - The config is validated first. Nothing is mounted, and no password goes into the file.
 - `--every N` is in hours and one of 1 (default), 2, 3, 4, 6, 8, 12 or 24, so runs fall at the same times every day. It uses `StartCalendarInterval`, so a run missed during sleep starts on wake.
 - Output goes to `~/Library/Logs/chronocopy.log`. `backup --timestamp` prints the local start time first.
@@ -237,7 +243,7 @@ Further flags: `restore --overwrite` replaces files that already exist under `--
 - It makes one connect attempt. An existing mount is used and stays mounted; `ps` unmounts only a share that it had to connect to itself, and only if no other run is using it.
 - A missing config or an unreachable NAS does not stop the local list: the locks are reported as not checked, with a warning and exit code 2.
 
-**Progress.** `backup`, `restore` and `check` take `--progress`. It writes to stderr: one line per finished file with the total percentage (and whether it was already stored or skipped), and, when stderr is a terminal, a live line below with files, bytes, speed and the current file’s own percentage. The percentage goes by bytes, or by files for `check --quick`. Reports on stdout, also with `--json`, are the same with and without it, and `--dry-run` shows no progress.
+**Progress.** `backup`, `restore` and `check` show progress unless you pass `--no-progress`, and `--json` and `--dry-run` also turn it off. It writes to stderr: one line per finished file with the total percentage (and whether it was already stored or skipped), and, when stderr is a terminal, a live line below with files, bytes, speed and the current file’s own percentage. The percentage goes by bytes, or by files for `check --quick`. Reports on stdout are the same with and without it.
 
 **Snapshot ids and dates.** Any number of snapshots per day is fine. Each snapshot’s id is its UTC start time to the second, e.g. `2026-12-20T14-30-00Z` (dashes instead of colons, which SMB file names do not allow), so ids are unique, sort by time and need no counter. In the rare case two runs would start in the same second, the second run waits for the next second. `snapshots` shows every snapshot with its local time, and also a short index (`~0` newest, `~1` the one before, and so on).
 
@@ -407,7 +413,7 @@ A static Astro site (TypeScript) at chronocopy.app, living in a `site/` folder o
 
 **Stack.** Rust (stable), with `clap` for the CLI, `serde` + `toml` + `serde_json` for config and manifests, `globset` for patterns, `ignore` for `.gitignore` files, `walkdir` for scanning, `blake3` for hashing, `zstd` for manifest compression, `chrono` for dates, core-foundation for the NetFS mount, ctrlc for clean Ctrl-C handling, and `anyhow` for errors. MIT licence.
 
-**CI.** GitHub Actions runs `cargo fmt --check`, `cargo clippy` and `cargo test` on macOS and Linux for every push and pull request. A separate `smb` job runs the tests in `tests/smb/` against a real Samba server (see Tests).
+**CI.** GitHub Actions runs `cargo fmt --check`, `cargo clippy` and `cargo test` on macOS and Linux for every pull request. A separate `smb` job runs the tests in `tests/smb/` against a real Samba server (see Tests).
 
 **Versions.** `version` in `Cargo.toml` is the only version number (SemVer; `0.0.0` means never released). `chronocopy --version` prints it with the commit, commit date and target, and manifests and `repo.toml` record which version wrote them. `CHANGELOG.md` follows Keep a Changelog and has a section for the current version.
 

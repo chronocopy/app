@@ -71,7 +71,10 @@ pub struct ConfigFile {
     /// Patterns excluded from every source.
     #[serde(default)]
     pub exclude: Vec<String>,
-    /// The folders to back up.
+    /// Folders to back up without rules of their own; each is named after its last folder name, in lower case.
+    #[serde(default)]
+    pub folders: Vec<String>,
+    /// Folders to back up with their own name and rules.
     #[serde(default, rename = "source")]
     pub sources: Vec<SourceFile>,
     #[serde(default)]
@@ -119,6 +122,9 @@ pub struct SmbFile {
     pub connect_timeout: Option<String>,
     /// Default: 3.
     pub retries: Option<u32>,
+    /// Print connect and disconnect lines on stderr (default: false).
+    #[serde(default)]
+    pub verbose: bool,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -165,6 +171,7 @@ pub struct Smb {
     pub mount_point: PathBuf,
     pub connect_timeout: Duration,
     pub retries: u32,
+    pub verbose: bool,
 }
 
 #[derive(Debug)]
@@ -231,6 +238,11 @@ fn expand(path: &str) -> Result<PathBuf> {
     Ok(expanded)
 }
 
+/// The source name of a plain folder: its last part, in lower case. Empty when there is none.
+fn plain_name(path: &str) -> Result<String> {
+    Ok(expand(path)?.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default())
+}
+
 fn duration(text: &str) -> Result<Duration> {
     crate::domain::duration::parse(text).map_err(anyhow::Error::msg)
 }
@@ -268,14 +280,27 @@ impl Config {
             None => HostName::from_machine(&sys::host_name()?)?,
         };
 
-        ensure!(!file.sources.is_empty(), "add at least one [[source]]");
-        let mut names = BTreeSet::new();
-        let sources = file
-            .sources
+        ensure!(!file.folders.is_empty() || !file.sources.is_empty(), "add `folders` or at least one [[source]]");
+        let plain = file
+            .folders
             .into_iter()
+            .map(|path| {
+                let (include, exclude, gitignore_keep) = Default::default();
+                Ok(SourceFile { name: plain_name(&path)?, path, include, exclude, gitignore: false, gitignore_keep })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut names = BTreeSet::new();
+        let sources = plain
+            .into_iter()
+            .chain(file.sources)
             .map(|source| {
-                let name = SourceName::parse(&source.name)?;
-                ensure!(names.insert(name.clone()), "two sources are named {name}");
+                let name = SourceName::parse(&source.name)
+                    .with_context(|| format!("{:?}: use a [[source]] with a plain `name`", source.path))?;
+                ensure!(
+                    names.insert(name.clone()),
+                    "two sources are named {name} (see {:?}): give one a [[source]] with a different `name`",
+                    source.path
+                );
                 let exclude: Vec<String> = file.exclude.iter().cloned().chain(source.exclude).collect();
                 ensure!(
                     source.gitignore || source.gitignore_keep.is_empty(),
@@ -322,6 +347,7 @@ impl Smb {
             mount_point,
             connect_timeout: duration(file.connect_timeout.as_deref().unwrap_or("30s"))?,
             retries: file.retries.unwrap_or(3),
+            verbose: file.verbose,
         })
     }
 }
@@ -380,7 +406,15 @@ mod tests {
         let Location::Smb(smb) = config.location else { panic!("expected smb") };
         assert!(smb.mount_point.ends_with(".chronocopy/mnt/backup"));
         assert_eq!(smb.connect_timeout, Duration::from_secs(5));
+        assert!(!smb.verbose, "quiet by default");
         assert!(!format!("{smb:?}").contains("s3cret"));
+    }
+
+    #[test]
+    fn smb_verbose_is_read() {
+        let config = load(&SMB.replacen(r#"connect_timeout = "5s""#, "verbose = true", 1)).unwrap();
+        let Location::Smb(smb) = config.location else { panic!("expected smb") };
+        assert!(smb.verbose);
     }
 
     #[test]
@@ -430,6 +464,29 @@ mod tests {
     fn the_password_is_hidden_in_the_raw_file_too() {
         let file: ConfigFile = toml::from_str(SMB).unwrap();
         assert!(!format!("{file:?}").contains("s3cret"));
+    }
+
+    #[test]
+    fn plain_folders_are_named_after_their_last_part() {
+        let text = "repo = \"/r\"\nexclude = [\"*.log\"]\nfolders = [\"~/Pictures/\", \"/tmp/Docs\"]\n";
+        let config = load(&format!("{text}[[source]]\nname = \"dev\"\npath = \"/tmp/dev\"\n")).unwrap();
+        let names: Vec<_> = config.sources.iter().map(|source| source.name.as_str()).collect();
+        assert_eq!(names, ["pictures", "docs", "dev"], "folders first");
+        assert!(config.sources[0].path.is_absolute() && config.sources[0].path.ends_with("Pictures"));
+        assert_eq!(config.sources[1].exclude, ["*.log"]);
+        assert!(config.sources[1].gitignore.is_none() && config.sources[1].include.is_empty());
+        assert!(load("repo = \"/r\"\nfolders = [\"~\"]\n").is_ok(), "the home folder is named after itself");
+    }
+
+    #[test]
+    fn plain_folder_names_must_be_unique_and_usable() {
+        let clash = load("repo = \"/r\"\nfolders = [\"/a/src\", \"/b/Src\"]\n").unwrap_err().to_string();
+        assert!(clash.contains("two sources are named src") && clash.contains("[[source]]"), "{clash}");
+        assert!(load("repo = \"/r\"\nfolders = [\"/tmp/Dev\"]\n[[source]]\nname = \"dev\"\npath = \"/x\"\n").is_err());
+        assert!(load("repo = \"/r\"\nfolders = [\"/\"]\n").is_err(), "no last part");
+        assert!(load("repo = \"/r\"\nfolders = [\"docs\"]\n").is_err(), "relative");
+        assert!(load("repo = \"/tmp/a/repo\"\nfolders = [\"/tmp/a\"]\n").is_err(), "repo inside folder");
+        assert!(load("repo = \"/r\"\nfolders = []\n").is_err(), "nothing to back up");
     }
 
     #[test]

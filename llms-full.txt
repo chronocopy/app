@@ -93,8 +93,8 @@ Options:
       --break-lock
           Clear a lock left by a crashed run; look at `chronocopy ps` first
 
-      --progress
-          Show the percentage and each file on stderr while it runs
+      --no-progress
+          Do not show the percentage and each file on stderr while it runs
 
       --timestamp
           Print the start time on stderr first, for log files
@@ -171,8 +171,8 @@ Options:
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
-      --progress
-          Show the percentage and each file on stderr while it runs
+      --no-progress
+          Do not show the percentage and each file on stderr while it runs
 
       --json
           Print the result as one JSON document on stdout
@@ -385,8 +385,8 @@ Options:
       --dry-run
           Show what would happen and change nothing
 
-      --progress
-          Show the percentage and each file on stderr while it runs
+      --no-progress
+          Do not show the percentage and each file on stderr while it runs
 
       --exclude <PATTERN>
           Leave these out, as <source>/<glob>
@@ -817,6 +817,9 @@ repo = "/Volumes/backup/chronocopy"
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 
+# Plain folders, no [[source]] section needed: named after the last folder name, in lower case.
+# folders = ["~/Pictures", "~/Music"]        # sources `pictures` and `music`
+
 [[source]]
 name = "dev"
 path = "~/Development"
@@ -847,6 +850,7 @@ keep_days = 90            # default for `cleanup`
 # path = "chronocopy"                # folder inside the share
 # connect_timeout = "30s"
 # retries = 3
+# verbose = false                    # true: print connect and disconnect lines on stderr
 ```
 
 ## Schema
@@ -860,6 +864,14 @@ keep_days = 90            # default for `cleanup`
   "properties": {
     "exclude": {
       "description": "Patterns excluded from every source.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "folders": {
+      "description": "Folders to back up without rules of their own; each is named after its last folder name, in lower case.",
       "type": "array",
       "default": [],
       "items": {
@@ -898,7 +910,7 @@ keep_days = 90            # default for `cleanup`
       ]
     },
     "source": {
-      "description": "The folders to back up.",
+      "description": "Folders to back up with their own name and rules.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/SourceFile"
@@ -987,6 +999,11 @@ keep_days = 90            # default for `cleanup`
         },
         "user": {
           "type": "string"
+        },
+        "verbose": {
+          "description": "Print connect and disconnect lines on stderr (default: false).",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false,

@@ -12,6 +12,9 @@ repo = "/Volumes/backup/chronocopy"
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 
+# Plain folders, no [[source]] section needed: named after the last folder name, in lower case.
+# folders = ["~/Pictures", "~/Music"]        # sources `pictures` and `music`
+
 [[source]]
 name = "dev"
 path = "~/Development"
@@ -42,6 +45,7 @@ keep_days = 90            # default for `cleanup`
 # path = "chronocopy"                # folder inside the share
 # connect_timeout = "30s"
 # retries = 3
+# verbose = false                    # true: print connect and disconnect lines on stderr
 ```
 
 ## Schema
@@ -55,6 +59,14 @@ keep_days = 90            # default for `cleanup`
   "properties": {
     "exclude": {
       "description": "Patterns excluded from every source.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "folders": {
+      "description": "Folders to back up without rules of their own; each is named after its last folder name, in lower case.",
       "type": "array",
       "default": [],
       "items": {
@@ -93,7 +105,7 @@ keep_days = 90            # default for `cleanup`
       ]
     },
     "source": {
-      "description": "The folders to back up.",
+      "description": "Folders to back up with their own name and rules.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/SourceFile"
@@ -182,6 +194,11 @@ keep_days = 90            # default for `cleanup`
         },
         "user": {
           "type": "string"
+        },
+        "verbose": {
+          "description": "Print connect and disconnect lines on stderr (default: false).",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false,

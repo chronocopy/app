@@ -19,7 +19,7 @@ content in a private format of its own, so you are never locked out of your own 
 Here is what it looks like in practice. First you ask what the next backup would do, and then you let it
 run:
 
-![A terminal running chronocopy diff, which lists the new and changed files, followed by chronocopy backup --progress, which copies them and writes a snapshot](assets/demo-backup.svg)
+![A terminal running chronocopy diff, which lists the new and changed files, followed by chronocopy backup, which copies them and writes a snapshot](assets/demo-backup.svg)
 
 Later you can look at the versions of a file and bring back the one before the newest, into a folder of
 your choice:
@@ -195,11 +195,10 @@ written. Should you need to stop a backup, press Ctrl-C once and chronocopy will
 working on and stop without writing a snapshot, or press it a second time if you want it to quit
 immediately.
 
-A long run is easier to follow when you add the `--progress` option, which is also available for
-`restore` and `check`:
+`backup`, `restore` and `check` show their progress while they run:
 
 ```bash
-chronocopy backup --progress
+chronocopy backup
 ```
 
 ```text
@@ -210,8 +209,8 @@ chronocopy backup --progress
 
 You will see one line for every finished file along with the total percentage, while the last line
 keeps updating to show the file that is currently being processed. The progress information goes to
-stderr, which means that the final report and the `--json` output stay exactly as they would be without
-it.
+stderr, which means that the final report stays exactly as it would be without it. Add `--no-progress`
+to turn it off; it is also off with `--json` and `--dry-run`.
 
 Finally, if you are curious about how much space your backup takes up, the following command compares
 the size of your folders with what is actually stored on the NAS:

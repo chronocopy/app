@@ -10,6 +10,7 @@ use super::{report, session::Link};
 use crate::infra::{
     config::{Config, Location},
     interrupt::Interrupt,
+    mount::Notify,
     repo::Repo,
 };
 
@@ -40,7 +41,13 @@ pub struct ConfigReport {
 
 report!(ConfigReport => "chronocopy.config-check/1");
 
-pub fn run(config: &Config, connect: bool, no_mount: bool, interrupt: &Interrupt) -> Result<ConfigReport> {
+pub fn run(
+    config: &Config,
+    connect: bool,
+    no_mount: bool,
+    interrupt: &Interrupt,
+    notify: Notify,
+) -> Result<ConfigReport> {
     let repository = match &config.location {
         Location::Path(path) => path.display().to_string(),
         Location::Smb(smb) => {
@@ -50,9 +57,9 @@ pub fn run(config: &Config, connect: bool, no_mount: bool, interrupt: &Interrupt
     };
     let mut warnings = Vec::new();
     if connect {
-        let link = Link::open(config, no_mount, interrupt)?;
+        let link = Link::open(config, no_mount, interrupt, notify)?;
         let checked = Repo::open(&link.root).and_then(|repo| repo.check_writable());
-        warnings.extend(link.close());
+        warnings.extend(link.close(notify));
         checked?;
     }
     Ok(ConfigReport {

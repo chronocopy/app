@@ -106,7 +106,7 @@ const demos = [
     steps: [
       ['type', 'chronocopy diff'],
       ['out', [...report(backupSources, true), total('To transfer', copied)]],
-      ['type', 'chronocopy backup --progress'],
+      ['type', 'chronocopy backup'],
       ['stream', ['Scanning sources…', ...progress]],
       ['out', [...report(backupSources, false), total('Copied', copied), 'Snapshot 2026-12-21T09-14-02Z written.']],
     ] },

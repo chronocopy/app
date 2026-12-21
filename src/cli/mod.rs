@@ -12,6 +12,7 @@ use std::{
     io::{self, Write},
     path::Path,
     process::ExitCode,
+    rc::Rc,
 };
 
 use anyhow::{Result, bail};
@@ -28,14 +29,17 @@ use crate::{
         backup, check, cleanup, config_check, config_evaluate, config_init, config_open, history, init,
         progress::Progress,
         ps, purge, restore, schedule,
-        session::{Link, Session},
+        session::{Link, Notifier, Session, quiet},
         status,
     },
     domain::{
         failure::{Code, Exit, Failure},
         pattern::Selector,
     },
-    infra::{config::Config, config::default_path, interrupt::Interrupt},
+    infra::{
+        config::{Config, Location, default_path},
+        interrupt::Interrupt,
+    },
 };
 
 pub fn run() -> ExitCode {
@@ -129,6 +133,7 @@ struct Context {
     no_mount: bool,
     interrupt: Interrupt,
     progress: Progress,
+    notify: Notifier,
 }
 
 impl Context {
@@ -141,11 +146,22 @@ impl Context {
 
     /// Runs a command with the repository open, and always disconnects afterwards.
     fn with_session<T>(self, command: impl FnOnce(&Session) -> Result<T>) -> Result<T> {
-        let mut session = Session::open(self.config, self.no_mount, self.interrupt)?;
+        let notify = &*self.notify;
+        let mut session = Session::open(self.config, self.no_mount, self.interrupt, notify)?;
         session.progress = self.progress;
         let result = command(&session);
-        warn(session.close());
+        warn(session.close(notify));
         result
+    }
+}
+
+/// Prints the steps of the connection on stderr, if the config asks for it with `[smb] verbose`.
+fn notifier(config: &Config) -> Notifier {
+    match &config.location {
+        Location::Smb(smb) if smb.verbose => Rc::new(|notice| {
+            eprintln!("{} smb: {}", Local::now().format("%H:%M:%S"), render::safe(&render::notice(notice)));
+        }),
+        _ => quiet(),
     }
 }
 
@@ -206,7 +222,8 @@ fn dispatch(cli: Cli) -> Result<Exit> {
     let config = Config::load(&path)?;
     warn(config.warning.clone());
     let interrupt = Interrupt::install()?;
-    let context = Context { config, no_mount, interrupt, progress: Progress::default() };
+    let notify = notifier(&config);
+    let context = Context { config, no_mount, interrupt, progress: Progress::default(), notify };
     with_repository(command, context, &path, json)
 }
 
@@ -239,8 +256,9 @@ fn without_repository(command: &Command, path: &Path, no_mount: bool, json: bool
         // Lists what runs here even without a config, so it loads it itself.
         Command::Ps => {
             let config = Config::load(path).inspect(|config| warn(config.warning.clone()));
+            let notify = config.as_ref().map_or_else(|_| quiet(), notifier);
             Interrupt::install()
-                .and_then(|interrupt| ps::run(config, no_mount, &interrupt, Utc::now()))
+                .and_then(|interrupt| ps::run(config, no_mount, &interrupt, &*notify, Utc::now()))
                 .map(|report| emit(&report, json))
         }
         _ => return None,
@@ -250,9 +268,9 @@ fn without_repository(command: &Command, path: &Path, no_mount: bool, json: bool
 fn with_repository(command: Command, context: Context, path: &Path, json: bool) -> Result<Exit> {
     let now = Utc::now();
     Ok(match command {
-        Command::Backup { dry_run, options, break_lock, progress, .. } => {
+        Command::Backup { dry_run, options, break_lock, no_progress, .. } => {
             let options = backup_options(&options, dry_run, break_lock, now);
-            let context = context.showing_progress(progress && !dry_run);
+            let context = context.showing_progress(!(no_progress || dry_run || json));
             emit(&context.with_session(|s| backup::run(s, options))?, json)
         }
         Command::Diff(options) => {
@@ -260,8 +278,8 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             emit(&context.with_session(|s| backup::run(s, options))?, json)
         }
         Command::Status { max_age } => emit(&context.with_session(|s| status::run(s, now, max_age))?, json),
-        Command::Check { quick, progress } => {
-            emit(&context.showing_progress(progress).with_session(|s| check::run(s, quick))?, json)
+        Command::Check { quick, no_progress } => {
+            emit(&context.showing_progress(!(no_progress || json)).with_session(|s| check::run(s, quick))?, json)
         }
         Command::Cleanup { keep_days, dry_run, yes, break_lock } => {
             confirm::cleanup(dry_run, yes)?;
@@ -285,17 +303,18 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             let options = history::VersionsOptions { selector, all, since };
             emit(&context.with_session(|s| history::versions(s, &options))?, json)
         }
-        Command::Restore { state, to, overwrite, dry_run, progress, files } => {
+        Command::Restore { state, to, overwrite, dry_run, no_progress, files } => {
             let selector = Selector::new(&files.patterns, &files.exclude)?;
             let (date, version, deleted) = (state.date, state.version, state.deleted);
             let options = restore::Options { date, version, deleted, to, selector, overwrite, dry_run };
-            let context = context.showing_progress(progress && !dry_run);
+            let context = context.showing_progress(!(no_progress || dry_run || json));
             emit(&context.with_session(|s| restore::run(s, &options))?, json)
         }
         Command::Repo(RepoCommand::Init) => {
-            let link = Link::open(&context.config, context.no_mount, &context.interrupt)?;
+            let notify = &*context.notify;
+            let link = Link::open(&context.config, context.no_mount, &context.interrupt, notify)?;
             let report = init::run(&link, now);
-            warn(link.close());
+            warn(link.close(notify));
             emit(&report?, json)
         }
         Command::Schedule(ScheduleCommand::Install { every, dry_run }) => {
@@ -303,8 +322,8 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             emit(&schedule::install(&options)?, json)
         }
         Command::Config(ConfigCommand::Check { connect }) => {
-            let Context { config, no_mount, interrupt, .. } = &context;
-            emit(&config_check::run(config, connect, *no_mount, interrupt)?, json)
+            let Context { config, no_mount, interrupt, notify, .. } = &context;
+            emit(&config_check::run(config, connect, *no_mount, interrupt, &**notify)?, json)
         }
         Command::Config(ConfigCommand::Evaluate) => emit(&config_evaluate::run(&context.config), json),
         Command::LlmGuide
