@@ -59,10 +59,10 @@ impl Running {
         }
     }
 
-    /// Sends the signal, `times` times in a row with no gap that a second command line would add.
+    /// Sends the signal `times` times, a moment apart: signals sent at the same instant merge into one.
     pub fn signal(&self, name: &str, times: usize) {
         let pid = self.child.id();
-        let script = (0..times).map(|_| format!("kill -{name} {pid}")).collect::<Vec<_>>().join("; ");
+        let script = (0..times).map(|_| format!("kill -{name} {pid}")).collect::<Vec<_>>().join("; sleep 0.1; ");
         let status = Command::new("sh").args(["-c", &script]).status().unwrap();
         assert!(status.success(), "{script} failed: the run was already over");
     }

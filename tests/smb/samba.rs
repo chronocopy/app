@@ -5,9 +5,10 @@
 
 use std::{
     fs,
+    io::Write,
     net::TcpListener,
     path::{Path, PathBuf},
-    process::{self, Command},
+    process::{self, Command, Stdio},
     sync::atomic::{AtomicU32, Ordering},
     thread,
     time::{Duration, Instant},
@@ -115,7 +116,16 @@ impl Samba {
         }
         let copy = self.folder.path().join(format!("copy-{}", self.copies.fetch_add(1, Ordering::Relaxed)));
         fs::create_dir(&copy).unwrap();
-        docker(&["cp", &format!("{}:/shared/.", self.name), &copy.display().to_string()]);
+        // `docker cp` skips tmpfs mounts, so the repository is streamed out as a tar archive.
+        let archive = Command::new("docker")
+            .args(["exec", &self.name, "tar", "-C", "/shared", "-cf", "-", "repo"])
+            .output()
+            .unwrap();
+        assert!(archive.status.success(), "tar in the container failed: {}", String::from_utf8_lossy(&archive.stderr));
+        let mut extract =
+            Command::new("tar").args(["-xf", "-", "-C"]).arg(&copy).stdin(Stdio::piped()).spawn().unwrap();
+        extract.stdin.take().unwrap().write_all(&archive.stdout).unwrap();
+        assert!(extract.wait().unwrap().success(), "cannot unpack the copy of the share");
         copy
     }
 
