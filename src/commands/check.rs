@@ -39,6 +39,8 @@ pub struct CheckReport {
     /// Only existence and size were checked.
     pub quick: bool,
     pub checked: Count,
+    /// Snapshot manifests and inventories that were read and verified.
+    pub manifests: u64,
     pub missing: Vec<Problem>,
     pub damaged: Vec<Problem>,
     /// Manifests that cannot be read.
@@ -119,6 +121,7 @@ pub fn run(session: &Session, quick: bool) -> Result<CheckReport> {
     let mut report = CheckReport {
         quick,
         checked: Count::default(),
+        manifests: 0,
         missing: vec![],
         damaged: vec![],
         unreadable: vec![],
@@ -136,16 +139,35 @@ pub fn run(session: &Session, quick: bool) -> Result<CheckReport> {
                 first_user.entry(StoredFile::of(&host, entry)).or_insert_with(|| format!("{host}: {}", entry.key));
             }
         };
-        for id in repo.snapshot_ids(&host)? {
+        let ids = repo.snapshot_ids(&host)?;
+        for &id in &ids {
             session.interrupt.check()?;
             match repo.load(&host, id) {
-                Ok(manifest) => add(manifest),
+                Ok(manifest) => {
+                    report.manifests += 1;
+                    add(manifest);
+                }
                 Err(error) => report.unreadable.push(format!("{error:#}")),
             }
         }
-        match repo.inventory_file(&host) {
-            Ok(manifest) => manifest.into_iter().for_each(add),
-            Err(error) => report.unreadable.push(format!("{error:#}")),
+        let inventory = match repo.inventory_file(&host) {
+            Ok(inventory) => inventory,
+            Err(error) => {
+                report.unreadable.push(format!("{error:#}"));
+                continue;
+            }
+        };
+        // A run killed between writing the snapshot and the inventory; the next backup corrects it.
+        if let Some(&newest) = ids.last()
+            && inventory.as_ref().is_none_or(|inventory| inventory.id < newest)
+        {
+            report.warnings.push(format!(
+                "the inventory of {host} is behind snapshot {newest} (an interrupted backup); run `chronocopy backup`"
+            ));
+        }
+        if let Some(manifest) = inventory {
+            report.manifests += 1;
+            add(manifest);
         }
     }
 

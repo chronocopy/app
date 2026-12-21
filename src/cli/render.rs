@@ -226,7 +226,13 @@ impl Text for CheckReport {
         let bad = self.missing.len() + self.damaged.len() + self.unreadable.len();
         let verdict = if bad == 0 { "all good".into() } else { format!("{bad} problems") };
         let checked = self.checked;
-        line!(out, "Checked {how} of {}, {}: {verdict}.", files(checked.files), size::format(checked.bytes));
+        let manifests = self.manifests;
+        line!(
+            out,
+            "Checked {how} of {}, {}, and {manifests} manifests: {verdict}.",
+            files(checked.files),
+            size::format(checked.bytes)
+        );
         out
     }
 }

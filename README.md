@@ -449,7 +449,7 @@ about each of them.
 | --- | --- |
 | `no repository at …` | Either the share is not mounted, or you have not run `chronocopy repo init` yet. |
 | `share smb://… not reachable` | Check that your NAS is switched on and that the values in the `[smb]` section are correct. |
-| `the repository is locked by …` | Another run is currently working with the repository. If that run has crashed, you can add `--break-lock`. |
+| `the repository is locked by …` | Another run is currently working with the repository. A lock left by a crashed run of this Mac is replaced automatically (with a warning). If it names another Mac or a process that is still running and that run has crashed, you can add `--break-lock`. |
 | `others can read the password` | Restrict access to the config file with `chmod 600`. |
 | `… is newer than the last snapshot` | A backup was interrupted before it could finish, so simply run `chronocopy backup` again. |
 | `source … skipped` | The folder is missing or cannot be read. You may need to give your terminal access to it under System Settings → Privacy & Security. |

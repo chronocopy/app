@@ -1473,6 +1473,12 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "$ref": "#/$defs/Problem"
       }
     },
+    "manifests": {
+      "description": "Snapshot manifests and inventories that were read and verified.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
     "missing": {
       "type": "array",
       "items": {
@@ -1500,6 +1506,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
   "required": [
     "quick",
     "checked",
+    "manifests",
     "missing",
     "damaged",
     "unreadable",
@@ -3054,8 +3061,9 @@ chronocopy purge 'dev/**/*.log'
 
 ## Check that the backup is healthy
 
-The quick check only confirms that the stored files exist and have the right size, while the full check
-reads their content as well, so it takes considerably longer.
+Both checks read every snapshot manifest and inventory and verify its checksum. The quick check only
+confirms that the stored files exist and have the right size, while the full check reads their content as
+well, so it takes considerably longer.
 
 ```bash
 chronocopy check --quick

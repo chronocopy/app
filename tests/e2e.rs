@@ -492,8 +492,9 @@ fn errors_say_what_to_do_and_use_the_documented_exit_codes() {
     env.run(&["cleanup", "--keep-days", "1"]).exits(4);
     env.run(&["--version"]).exits(0);
 
-    let lock = "{\"host\":\"testmac\",\"pid\":1,\"started_at\":\"2026-12-20T00:00:00Z\"}";
-    env.write("nas/repo/locks/testmac.lock", lock);
+    // A maintenance run of another Mac: not ours to call crashed, whatever its pid.
+    let lock = "{\"host\":\"othermac\",\"pid\":1,\"started_at\":\"2026-12-20T00:00:00Z\"}";
+    env.write("nas/repo/locks/repository.maintenance", lock);
     let locked = env.run(&["--json", "backup"]).exits(1).json();
     assert_eq!(locked["code"], "locked");
     assert!(locked["hint"].as_str().unwrap().contains("--break-lock"));

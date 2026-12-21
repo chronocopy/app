@@ -457,6 +457,12 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "$ref": "#/$defs/Problem"
       }
     },
+    "manifests": {
+      "description": "Snapshot manifests and inventories that were read and verified.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
     "missing": {
       "type": "array",
       "items": {
@@ -484,6 +490,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
   "required": [
     "quick",
     "checked",
+    "manifests",
     "missing",
     "damaged",
     "unreadable",

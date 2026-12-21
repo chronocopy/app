@@ -18,10 +18,26 @@ All notable changes to chronocopy are listed here. The format follows
 - `config edit` opens the config file in `--editor`, `$VISUAL`, `$EDITOR`, or else nano, mcedit or vi, and
   checks the file when the editor closes. `config reveal` shows it in Finder, and `config path` prints
   where it is. `config init` now points to `config edit`.
+- `check` also reads and verifies every snapshot manifest and inventory, in `--quick` and in the full mode,
+  and warns when a host's inventory is behind its newest snapshot, which an interrupted backup leaves. The
+  report has a new `manifests` count.
 
 ### Changed
 
 - Durations in the config, such as `connect_timeout`, also take `h` and `d`.
+- New snapshots and inventories carry a checksum, so a truncated or damaged one is refused instead of
+  half-read. Older ones still load.
+
+### Fixed
+
+- A backup first confirms that every file it just stored is on the share, and writes no snapshot if one is
+  missing, so a rename that the share did not keep can no longer leave a snapshot that names it.
+- After a backup was killed, every later backup stopped with "locked" until you ran it with `--break-lock`.
+  A lock that a crashed run of this Mac left behind is now replaced, with a warning, by `backup`, `cleanup`
+  and `purge`. Locks of other hosts and of running processes are never touched.
+- A backup that finds nothing to change now also corrects an inventory that an interrupted run left behind
+  the newest snapshot.
+- Snapshot and inventory writes sync their folder where the share allows it.
 
 ## [0.0.5] - 2026-12-21
 

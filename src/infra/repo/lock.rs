@@ -4,6 +4,8 @@ use std::{
     fs::{self, File},
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
+    thread,
+    time::Duration,
 };
 
 use anyhow::{Context, Result, bail};
@@ -12,9 +14,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::Repo;
-use crate::domain::{
-    failure::{Code, Failure},
-    types::HostName,
+use crate::{
+    domain::{
+        failure::{Code, Failure},
+        types::HostName,
+    },
+    infra::processes,
 };
 
 const HOST_SUFFIX: &str = ".lock";
@@ -48,11 +53,15 @@ pub struct Holder {
 
 /// Removes its lock files when dropped.
 #[derive(Debug, Default)]
-pub struct Lock(Vec<PathBuf>);
+pub struct Lock {
+    paths: Vec<PathBuf>,
+    /// Locks of crashed runs of this host that were replaced, as warnings.
+    pub recovered: Vec<String>,
+}
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        self.0.iter().rev().for_each(|path| {
+        self.paths.iter().rev().for_each(|path| {
             let _ = fs::remove_file(path);
         });
     }
@@ -64,14 +73,57 @@ impl Lock {
             let _ = fs::remove_file(&path);
         }
         let owner = Owner { host: host.to_string(), pid: std::process::id(), started_at: Utc::now() };
-        let mut file = match File::options().write(true).create_new(true).open(&path) {
+        let open = || File::options().write(true).create_new(true).open(&path);
+        let created = match open() {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => match abandoned(&path, host) {
+                Some(note) => {
+                    self.recovered.push(note);
+                    open()
+                }
+                None => bail!(locked(&path)),
+            },
+            created => created,
+        };
+        let mut file = match created {
             Err(error) if error.kind() == ErrorKind::AlreadyExists => bail!(locked(&path)),
             file => file.with_context(|| format!("cannot create lock {}", path.display()))?,
         };
-        self.0.push(path);
+        self.paths.push(path);
         file.write_all(&serde_json::to_vec(&owner)?)?;
         Ok(())
     }
+}
+
+/// Whether `owner` is a lock that a crashed run of this host left: the host is ours and no chronocopy
+/// process of this Mac has its pid. A lock held by this very process is never abandoned.
+fn stale(owner: &Owner, host: &HostName, own_pid: u32, running: &[u32]) -> bool {
+    owner.host == host.as_str() && owner.pid != own_pid && !running.contains(&owner.pid)
+}
+
+/// Removes the lock at `path` if its run crashed, and says so. Anything unclear leaves the lock alone.
+fn abandoned(path: &Path, host: &HostName) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    let who = if bytes.is_empty() {
+        // Created, but killed before it could say who holds it. A run that is still writing gets a second.
+        thread::sleep(Duration::from_secs(1));
+        if !fs::read(path).ok()?.is_empty() {
+            return None;
+        }
+        "it was empty".to_string()
+    } else {
+        let found = owner(&bytes)?;
+        let running: Vec<u32> = processes::others().ok()?.iter().map(|process| process.pid).collect();
+        if !stale(&found, host, std::process::id(), &running) {
+            return None;
+        }
+        format!("pid {}, since {}", found.pid, found.started_at.to_rfc3339())
+    };
+    // Still the lock that was judged, not a new one taken in the meantime.
+    if fs::read(path).ok()? != bytes {
+        return None;
+    }
+    fs::remove_file(path).ok()?;
+    Some(format!("replaced the lock of a crashed run ({who})"))
 }
 
 fn owner(bytes: &[u8]) -> Option<Owner> {
@@ -150,7 +202,9 @@ impl Repo {
             let _ = fs::remove_file(&maintenance);
         }
         if maintenance.try_exists()? {
-            bail!(locked(&maintenance));
+            // A `cleanup` or `purge` of this host that crashed leaves its lock behind.
+            let note = abandoned(&maintenance, host).ok_or_else(|| locked(&maintenance))?;
+            lock.recovered.push(note);
         }
         Ok(lock)
     }
@@ -194,6 +248,16 @@ mod tests {
         assert!(repo.lock_for_backup(&a, false).is_ok());
         fs::write(repo.locks().join("._a.lock"), "macOS metadata").unwrap();
         assert!(repo.lock_for_maintenance(&b, false).is_ok());
+    }
+
+    #[test]
+    fn only_a_dead_run_of_this_host_is_stale() {
+        let owner = |host: &str, pid| Owner { host: host.into(), pid, started_at: Utc::now() };
+        let host = HostName::parse("a").unwrap();
+        assert!(stale(&owner("a", 10), &host, 1, &[2, 3]));
+        assert!(!stale(&owner("a", 2), &host, 1, &[2, 3]), "its process is running");
+        assert!(!stale(&owner("b", 10), &host, 1, &[]), "another host's pid says nothing here");
+        assert!(!stale(&owner("a", 1), &host, 1, &[]), "held by this process");
     }
 
     #[test]

@@ -42,7 +42,7 @@ pub fn run(session: &Session, options: Options) -> Result<CleanupReport> {
         let hint = "Pass --keep-days N, or set retention.keep_days in the config.";
         return Err(Failure::new(Code::Usage, "no retention period is set", hint).into());
     };
-    let _lock = (!options.dry_run).then(|| repo.lock_for_maintenance(&config.host, options.break_lock)).transpose()?;
+    let lock = (!options.dry_run).then(|| repo.lock_for_maintenance(&config.host, options.break_lock)).transpose()?;
 
     let mut hosts = maintenance::load(repo)?;
     let mine = hosts.entry(config.host.clone()).or_default();
@@ -69,7 +69,7 @@ pub fn run(session: &Session, options: Options) -> Result<CleanupReport> {
         freed: maintenance::count(&unreferenced),
         snapshots_removed: removed,
         deleted_files_expired: expired.into_iter().collect(),
-        warnings: vec![],
+        warnings: lock.iter().flat_map(|lock| lock.recovered.iter().cloned()).collect(),
     };
 
     if !options.dry_run {

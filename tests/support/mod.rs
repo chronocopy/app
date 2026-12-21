@@ -2,9 +2,11 @@
 #![allow(dead_code)] // each test binary uses its own part
 
 use std::{
+    collections::BTreeMap,
     fs,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Child, Command, Stdio},
 };
 
 use chronocopy::{commands::session::Session, infra::config::Config, infra::interrupt::Interrupt};
@@ -106,6 +108,25 @@ impl Env {
         }
     }
 
+    /// Starts a command without waiting for it, so that a test can kill it.
+    pub fn spawn(&self, arguments: &[&str]) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_chronocopy"))
+            .arg("--config")
+            .arg(self.path("config.toml"))
+            .args(arguments)
+            .env("HOME", self.folder.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    pub fn write_bytes(&self, relative: &str, content: &[u8]) {
+        let path = self.path(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
     /// Like `run`, with `--json` in front, which also makes a usage error a document.
     pub fn run_json(&self, arguments: &[&str]) -> Run {
         self.run(&[&["--json"], arguments].concat())
@@ -129,4 +150,41 @@ impl Env {
         }
         count(&self.repo().join(folder))
     }
+}
+
+/// What a restore has to bring back: content hash, permission bits, size and whole-second time.
+pub type Meta = (String, u32, u64, i64);
+
+/// The files below `folders` of `root`, keyed `folder/relative path`.
+pub fn tree(root: &Path, folders: &[&str]) -> BTreeMap<String, Meta> {
+    fn visit(base: &Path, path: &Path, found: &mut BTreeMap<String, Meta>) {
+        let Ok(entries) = fs::read_dir(path) else { return };
+        for entry in entries.map(Result::unwrap) {
+            let path = entry.path();
+            if path.is_dir() {
+                visit(base, &path, found);
+                continue;
+            }
+            let metadata = fs::metadata(&path).unwrap();
+            let hash = blake3::hash(&fs::read(&path).unwrap()).to_hex().to_string();
+            let key = path.strip_prefix(base).unwrap().display().to_string();
+            found.insert(key, (hash, metadata.permissions().mode() & 0o777, metadata.len(), metadata.mtime()));
+        }
+    }
+    let mut found = BTreeMap::new();
+    folders.iter().for_each(|folder| visit(root, &root.join(folder), &mut found));
+    found
+}
+
+/// Deterministic, incompressible-looking content: the same seed gives the same bytes.
+pub fn noise(seed: u64, length: usize) -> Vec<u8> {
+    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    (0..length)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 24) as u8
+        })
+        .collect()
 }

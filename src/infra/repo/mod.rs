@@ -147,14 +147,19 @@ impl Repo {
     }
 
     fn write(&self, target: &Path, bytes: &[u8]) -> Result<()> {
-        let attempt = || {
+        let attempt = || -> io::Result<()> {
             let temporary = Temporary::create(&self.temporary())?;
             (&temporary.file).write_all(bytes)?;
             sys::sync(&temporary.file)?;
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
-            temporary.persist(target)
+            temporary.persist(target)?;
+            // Makes the rename durable where the share allows it; some servers refuse to sync a folder.
+            if let Some(parent) = target.parent() {
+                let _ = File::open(parent).and_then(|folder| folder.sync_all());
+            }
+            Ok(())
         };
         attempt().with_context(|| format!("cannot write {}", target.display()))
     }
@@ -341,8 +346,12 @@ impl Repo {
         Ok(self.snapshot_path(host, id).try_exists()?)
     }
 
+    /// With a content checksum, so a truncated or damaged manifest is refused instead of half-read.
     fn encode(manifest: &Manifest) -> Result<Vec<u8>> {
-        Ok(zstd::encode_all(serde_json::to_vec(manifest)?.as_slice(), 3)?)
+        let mut encoder = zstd::Encoder::new(Vec::new(), 3)?;
+        encoder.include_checksum(true)?;
+        encoder.write_all(&serde_json::to_vec(manifest)?)?;
+        Ok(encoder.finish()?)
     }
 
     pub fn save_snapshot(&self, manifest: &Manifest) -> Result<()> {
@@ -351,6 +360,15 @@ impl Repo {
 
     pub fn save_inventory(&self, manifest: &Manifest) -> Result<()> {
         self.write(&self.inventory_path(&manifest.host), &Self::encode(manifest)?)
+    }
+
+    /// Makes the inventory the given latest state if it is missing or behind it, as it is after a run
+    /// that was killed between writing the snapshot and the inventory.
+    pub fn repair_inventory(&self, latest: &Manifest) -> Result<()> {
+        match self.inventory_file(&latest.host)? {
+            Some(inventory) if inventory.id >= latest.id => Ok(()),
+            _ => self.save_inventory(latest),
+        }
     }
 
     pub fn delete_snapshot(&self, host: &HostName, id: SnapshotId) -> Result<()> {
@@ -410,6 +428,35 @@ mod tests {
         repo.remove(&object).unwrap();
         repo.remove(&object).unwrap();
         assert!(root.join("objects").exists() && root.join("current").exists());
+    }
+
+    #[test]
+    fn a_truncated_or_damaged_manifest_is_refused() {
+        let (_folder, repo) = repository();
+        let host = HostName::parse("h").unwrap();
+        let entry = |n: u32| {
+            let text = format!(
+                r#"{{"source":"docs","path":"f{n}.txt","size":1,"mtime":0,"hash":"{}","store":"object"}}"#,
+                blake3::hash(&n.to_le_bytes()).to_hex()
+            );
+            serde_json::from_str(&text).unwrap()
+        };
+        let manifest =
+            Manifest::new(host.clone(), SnapshotId::at(Utc::now()), vec![], (0..200).map(entry).collect(), vec![]);
+        repo.save_snapshot(&manifest).unwrap();
+        let id = manifest.id;
+        assert_eq!(repo.load(&host, id).unwrap(), manifest);
+
+        let path = repo.snapshot_path(&host, id);
+        let good = fs::read(&path).unwrap();
+        fs::write(&path, &good[..good.len() - 7]).unwrap();
+        assert!(repo.load(&host, id).is_err(), "truncated");
+        for at in [good.len() / 2, good.len() - 1] {
+            let mut flipped = good.clone();
+            flipped[at] ^= 0x01;
+            fs::write(&path, flipped).unwrap();
+            assert!(repo.load(&host, id).is_err(), "bit flipped at {at}");
+        }
     }
 
     #[test]

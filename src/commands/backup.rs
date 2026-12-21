@@ -150,7 +150,7 @@ impl BackupReport {
 
 pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
     let Session { repo, config, .. } = session;
-    let _lock = (!options.dry_run).then(|| repo.lock_for_backup(&config.host, options.break_lock)).transpose()?;
+    let lock = (!options.dry_run).then(|| repo.lock_for_backup(&config.host, options.break_lock)).transpose()?;
     let previous = repo.inventory(&config.host)?;
     session.progress.emit(Event::Phase("Scanning sources…"));
     let (scan, plan) = session.compare(previous.as_ref(), options.rehash);
@@ -166,6 +166,7 @@ pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
         transfer: Transferred::default(),
         warnings: scan.warnings,
     };
+    report.warnings.extend(lock.iter().flat_map(|lock| lock.recovered.iter().cloned()));
     report.planned(&plan);
 
     if options.dry_run {
@@ -177,6 +178,8 @@ pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
     }
 
     let mut files = plan.kept;
+    // What this run wrote, to be confirmed on the share before a snapshot names it.
+    let mut written: Vec<(StoredFile, u64)> = Vec::new();
     session.progress.emit(Event::Start {
         files: plan.transfers.len() as u64,
         bytes: plan.transfers.iter().map(|t| t.scanned.size).sum(),
@@ -206,6 +209,7 @@ pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
                 }
                 if copied {
                     report.copied(transfer.store, size);
+                    written.push((StoredFile::of(&config.host, &entry), size));
                 }
                 files.push(entry);
             }
@@ -217,6 +221,7 @@ pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
         }
     }
     session.interrupt.check()?;
+    confirm_visible(repo, &written)?;
 
     let mut deleted = plan.tombstones;
     deleted.extend(plan.deleted.into_iter().map(|file| Tombstone { file, deleted_at: options.now }));
@@ -233,8 +238,22 @@ pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
     };
     if changed {
         report.snapshot = Some(write(repo, manifest)?);
+    } else if let Some(previous) = &previous {
+        repo.repair_inventory(previous)?;
     }
     Ok(report)
+}
+
+/// A snapshot must never name a file that is not on the share, so what this run wrote is looked at
+/// again just before publishing. One stat per new file; unchanged files cost nothing.
+fn confirm_visible(repo: &Repo, written: &[(StoredFile, u64)]) -> Result<()> {
+    let Some((file, _)) = written.iter().find(|(file, size)| !repo.has(file, *size)) else { return Ok(()) };
+    let path = repo.path_of(file);
+    bail!(Failure::new(
+        Code::Repository,
+        format!("{} is not on the share although it was just written, so no snapshot was written", path.display()),
+        "Check the NAS connection, then run the backup again.",
+    ))
 }
 
 /// The snapshot goes first: a run that stops in between leaves a valid snapshot and an old

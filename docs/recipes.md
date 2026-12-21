@@ -123,8 +123,9 @@ chronocopy purge 'dev/**/*.log'
 
 ## Check that the backup is healthy
 
-The quick check only confirms that the stored files exist and have the right size, while the full check
-reads their content as well, so it takes considerably longer.
+Both checks read every snapshot manifest and inventory and verify its checksum. The quick check only
+confirms that the stored files exist and have the right size, while the full check reads their content as
+well, so it takes considerably longer.
 
 ```bash
 chronocopy check --quick

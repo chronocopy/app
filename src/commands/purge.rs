@@ -37,7 +37,7 @@ pub fn run(
     confirm: impl FnOnce(&PurgeReport) -> Result<()>,
 ) -> Result<PurgeReport> {
     let Session { repo, config, .. } = session;
-    let _lock = (!options.dry_run).then(|| repo.lock_for_maintenance(&config.host, options.break_lock)).transpose()?;
+    let lock = (!options.dry_run).then(|| repo.lock_for_maintenance(&config.host, options.break_lock)).transpose()?;
 
     let mut hosts = maintenance::load(repo)?;
     let mine = hosts.entry(config.host.clone()).or_default();
@@ -66,7 +66,11 @@ pub fn run(
         dry_run: options.dry_run,
         snapshots_touched,
         freed: maintenance::count(&doomed),
-        warnings: still_backed_up(session, &files),
+        warnings: lock
+            .iter()
+            .flat_map(|lock| lock.recovered.iter().cloned())
+            .chain(still_backed_up(session, &files))
+            .collect(),
         files: files.into_iter().collect(),
     };
     if !options.dry_run && !report.files.is_empty() {
