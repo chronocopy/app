@@ -182,7 +182,7 @@ fn the_connection_drops(drop_it: impl FnOnce(&Samba), bring_back: impl FnOnce(&S
     drop_it(&world.samba);
     let failed = running.finish_within(patience);
     assert_eq!(failed.code, 1, "{}{}", failed.out, failed.err);
-    assert_eq!(code(&failed), "repository", "{}{}", failed.out, failed.err);
+    assert!(failed.err.contains("error: cannot write to the repository"), "{}{}", failed.out, failed.err);
 
     // What reached the server, looked at on the server itself.
     let stored = objects_are_whole(&world.server().join("objects"));
@@ -287,7 +287,7 @@ fn ctrl_c_mid_backup_stops_cleanly_and_the_next_run_finishes() {
     running.signal("INT", 1);
     let stopped = running.finish();
     assert_eq!(stopped.code, 1, "{}{}", stopped.out, stopped.err);
-    assert_eq!(code(&stopped), "interrupted", "{}{}", stopped.out, stopped.err);
+    assert!(stopped.err.contains("error: stopped by Ctrl-C"), "{}{}", stopped.out, stopped.err);
 
     let stored = objects_are_whole(&world.server().join("objects"));
     assert!((2..=SMALL_FILES).contains(&stored), "{stored} objects: the run was not stopped in the middle");
