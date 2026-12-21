@@ -6,6 +6,8 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-21
+
 ### Changed
 
 - `backup`, `restore` and `check` show their progress by default. `--no-progress` turns it off and
