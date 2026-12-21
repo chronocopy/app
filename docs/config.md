@@ -12,6 +12,9 @@ repo = "/Volumes/backup/chronocopy"
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 
+# Plain folders, no [[source]] section needed: named after the last folder name, in lower case.
+# folders = ["~/Pictures", "~/Music"]        # sources `pictures` and `music`
+
 [[source]]
 name = "dev"
 path = "~/Development"
@@ -62,6 +65,14 @@ keep_days = 90            # default for `cleanup`
         "type": "string"
       }
     },
+    "folders": {
+      "description": "Folders to back up without rules of their own; each is named after its last folder name, in lower case.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
     "host": {
       "description": "Name of this Mac in the repository. Defaults to the machine's host name.",
       "type": [
@@ -94,7 +105,7 @@ keep_days = 90            # default for `cleanup`
       ]
     },
     "source": {
-      "description": "The folders to back up.",
+      "description": "Folders to back up with their own name and rules.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/SourceFile"

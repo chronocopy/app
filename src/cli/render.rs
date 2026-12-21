@@ -432,7 +432,7 @@ impl Text for ConfigInitReport {
         let usual = default_path().is_ok_and(|path| path.display().to_string() == self.path);
         let config = if usual { String::new() } else { format!(" --config '{}'", self.path) };
         format!(
-            "Created {}\nNext: set `repo` (or `[smb]`) and the [[source]] folders with\n  \
+            "Created {}\nNext: set `repo` (or `[smb]`) and the `folders` or [[source]] entries with\n  \
              chronocopy{config} config edit\nthen run\n  chronocopy{config} config check\n  chronocopy{config} repo init\n",
             self.path
         )

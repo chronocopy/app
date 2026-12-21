@@ -95,6 +95,8 @@ repo = "/Volumes/backup/chronocopy"
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 
+folders = ["~/Pictures", "~/Music"]          # plain folders: sources `pictures` and `music`
+
 [[source]]
 name = "dev"
 path = "~/Development"
@@ -117,6 +119,8 @@ iso = "0"
 [retention]
 keep_days = 90                    # default for `cleanup`; --keep-days overrides it
 ```
+
+**Plain folders.** `folders` lists folders that need no rules of their own, without a `[[source]]` section each. Such a folder is a source like any other, with only the global `exclude` applied, and its name is the last part of its path in lower case (`~/Pictures` is `pictures`). It can be mixed with `[[source]]` sections; the `folders` come first. If two sources would get the same name, or a path has no usable last part (`/`), the config is rejected and says to use a `[[source]]` with an explicit `name`. Names are never made up or renamed automatically, because a changed name would leave a source's history behind under the old one.
 
 `chronocopy config check` validates the file and prints the resolved sources and patterns.
 

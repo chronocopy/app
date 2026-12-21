@@ -774,3 +774,21 @@ fn config_edit_and_reveal_need_the_file_but_path_does_not() {
     let found = env.run(&["--json", "config", "path"]).exits(0).json();
     assert_eq!(found["exists"], true);
 }
+
+#[test]
+fn plain_folders_are_backed_up_under_their_lowercase_name() {
+    let env = Env::new();
+    env.write("Pics/cat.jpg", "meow");
+    env.write("Pics/.DS_Store", "junk");
+    let text = format!(
+        "repo = {:?}\nhost = \"testmac\"\nexclude = [\".DS_Store\"]\nfolders = [{:?}]\n",
+        env.repo(),
+        env.path("Pics")
+    );
+    fs::write(env.path("config.toml"), text).unwrap();
+
+    env.run(&["backup"]).exits(0);
+    env.run(&["restore", "--date", "~0", "--to", &env.to("back"), "pics/**"]).exits(0);
+    assert_eq!(env.read("back/pics/cat.jpg"), "meow");
+    assert!(!env.exists("back/pics/.DS_Store"), "the global exclude applies");
+}
