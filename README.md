@@ -252,6 +252,9 @@ chronocopy schedule uninstall
 To check that it is in place, run `chronocopy schedule status`. It says whether the agent file exists and
 whether launchd has it loaded, and `chronocopy status` shows the same on its last line.
 
+To see what the scheduled runs did, run `chronocopy schedule log`. It shows the last 5 runs; `-n 20` shows more,
+`--failed` only the ones that ended in an error (the NAS was off, say), and `--follow` waits for the next run.
+
 #### macOS asks for permission
 
 The first scheduled run makes macOS ask whether chronocopy may use the network volume and each protected

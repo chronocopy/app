@@ -450,6 +450,7 @@ Commands:
   install    Write and load the launchd agent; installing again replaces it
   uninstall  Unload and remove the launchd agent
   status     Show whether the launchd agent is installed and loaded
+  log        Show the output of the scheduled runs, the newest 5 by default
 
 Options:
       --config <FILE>
@@ -531,6 +532,39 @@ Options:
 
       --json
           Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy schedule log`
+
+```text
+Show the output of the scheduled runs, the newest 5 by default
+
+Usage: chronocopy schedule log [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+  -n, --runs <N>
+          Show the newest N runs
+
+      --all
+          Show every run
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --failed
+          Only runs that ended in an error
+
+      --json
+          Print the result as one JSON document on stdout
+
+      --follow
+          Keep printing new output until interrupted
 
   -h, --help
           Print help

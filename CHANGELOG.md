@@ -22,6 +22,9 @@ All notable changes to chronocopy are listed here. The format follows
   and warns when a host's inventory is behind its newest snapshot, which an interrupted backup leaves. The
   report has a new `manifests` count.
 
+- `schedule log` shows the output of scheduled runs, the newest 5 by default (`-n N`, `--all`). `--failed`
+  keeps only runs that ended in an error, `--follow` keeps printing new output, and `--json` has the runs.
+
 ### Changed
 
 - Durations in the config, such as `connect_timeout`, also take `h` and `d`.

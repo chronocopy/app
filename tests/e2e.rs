@@ -577,6 +577,65 @@ fn schedule_status_reports_the_agent_file() {
     assert_eq!(status["scheduler"]["installed"], true);
 }
 
+/// Reads only: the log is in the test's own `HOME`.
+#[test]
+fn schedule_log_shows_the_runs() {
+    let env = Env::new();
+    let log = "Library/Logs/chronocopy.log";
+    let missing = env.run(&["--json", "schedule", "log"]).exits(0).json();
+    assert_eq!(missing["schema"], "chronocopy.schedule-log/1");
+    assert_eq!((missing["exists"].as_bool(), missing["runs"].as_array().map(Vec::len)), (Some(false), Some(0)));
+    assert!(env.run(&["schedule", "log"]).exits(0).out.contains("No scheduled run has written a log"));
+
+    let runs: String = (1..=7)
+        .map(|n| match n {
+            3 => format!("--- 2026-12-2{n} 10:00:00\nerror: share not reachable\n"),
+            5 => format!("--- 2026-12-2{n} 10:00:00\nwarning: skipped\nCopied: 1 file\n"),
+            _ => format!("--- 2026-12-2{n} 10:00:00\nNothing changed {n}\n"),
+        })
+        .collect();
+    env.write(log, &runs);
+
+    let shown = env.run(&["schedule", "log"]).exits(0).out;
+    assert!(!shown.contains("Nothing changed 2") && shown.contains("Nothing changed 4"), "{shown}");
+    assert!(shown.contains("--- 2026-12-23 10:00:00  failed\nerror: share not reachable\n"), "{shown}");
+    assert!(shown.contains("--- 2026-12-25 10:00:00  warnings\n"), "{shown}");
+
+    let last = env.run(&["--json", "schedule", "log", "-n", "1"]).exits(0).json();
+    assert_eq!((last["total_runs"].as_u64(), last["runs"].as_array().map(Vec::len)), (Some(7), Some(1)));
+    assert_eq!(last["runs"][0]["output"], "Nothing changed 7");
+    assert!(last["runs"][0]["started"].as_str().unwrap().starts_with("2026-12-27T10:00:00"), "{last}");
+
+    let failed = env.run(&["--json", "schedule", "log", "--failed"]).exits(0).json();
+    assert_eq!(failed["total_runs"], 7);
+    assert_eq!(
+        (failed["runs"].as_array().map(Vec::len), failed["runs"][0]["outcome"].as_str()),
+        (Some(1), Some("failed"))
+    );
+    assert_eq!(env.run(&["--json", "schedule", "log", "--all"]).exits(0).json()["runs"].as_array().unwrap().len(), 7);
+
+    for conflict in [&["-n", "2", "--all"][..], &["--follow", "--failed"], &["--follow", "--all"]] {
+        env.run(&[&["schedule", "log"], conflict].concat()).exits(1);
+    }
+    env.run(&["--json", "schedule", "log", "--follow"]).exits(1);
+}
+
+/// The agent file says where the log is, also when it is not the default.
+#[test]
+fn schedule_log_reads_where_the_agent_writes() {
+    let env = Env::new();
+    env.write("Library/Logs/chronocopy.log", "--- 2026-12-21 09:00:00\ndefault\n");
+    env.write("elsewhere.log", "--- 2026-12-21 09:00:00\nelsewhere\n");
+    let plist = format!(
+        "<plist><dict><key>StandardOutPath</key>\n  <string>{}</string></dict></plist>",
+        env.to("elsewhere.log")
+    );
+    env.write("Library/LaunchAgents/com.chronocopy.backup.plist", &plist);
+    let report = env.run(&["--json", "schedule", "log"]).exits(0).json();
+    assert!(report["log"].as_str().unwrap().ends_with("elsewhere.log"), "{report}");
+    assert_eq!(report["runs"][0]["output"], "elsewhere");
+}
+
 /// The list of local processes is not checked: other tests run chronocopy at the same time.
 #[test]
 fn ps_names_who_holds_a_lock() {

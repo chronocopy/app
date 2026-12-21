@@ -192,6 +192,21 @@ pub enum ScheduleCommand {
     Uninstall,
     /// Show whether the launchd agent is installed and loaded
     Status,
+    /// Show the output of the scheduled runs, the newest 5 by default
+    Log {
+        /// Show the newest N runs
+        #[arg(short = 'n', long, value_name = "N", conflicts_with = "all")]
+        runs: Option<usize>,
+        /// Show every run
+        #[arg(long)]
+        all: bool,
+        /// Only runs that ended in an error
+        #[arg(long)]
+        failed: bool,
+        /// Keep printing new output until interrupted
+        #[arg(long, conflicts_with_all = ["all", "failed"])]
+        follow: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

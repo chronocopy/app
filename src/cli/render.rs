@@ -19,10 +19,17 @@ use crate::{
         ps::PsReport,
         purge::PurgeReport,
         restore::RestoreReport,
-        schedule::{ScheduleInstallReport, ScheduleStatusReport, ScheduleUninstallReport, Scheduler},
+        schedule::{
+            ScheduleInstallReport, ScheduleLogReport, ScheduleStatusReport, ScheduleUninstallReport, Scheduler,
+        },
         status::StatusReport,
     },
-    domain::{duration, schedule::LABEL, size, types::Store},
+    domain::{
+        duration,
+        schedule::{LABEL, RunOutcome},
+        size,
+        types::Store,
+    },
     infra::{config::default_path, repo::lock::Operation},
 };
 
@@ -509,6 +516,34 @@ impl Text for ScheduleStatusReport {
     }
 }
 
+impl Text for ScheduleLogReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        let file = short(&self.log);
+        if !self.exists {
+            line!(out, "No scheduled run has written a log yet ({file} does not exist).");
+            line!(out, "Run `chronocopy schedule status` to see whether it is installed.");
+        } else if self.total_runs == 0 {
+            line!(out, "The log {file} is empty.");
+        } else if self.runs.is_empty() {
+            line!(out, "None of the {} runs in {file} ended in an error.", self.total_runs);
+        }
+        for run in &self.runs {
+            let start = run
+                .started
+                .as_ref()
+                .map_or_else(|| "(no start time)".into(), |time| time.format("%Y-%m-%d %H:%M:%S").to_string());
+            match run.outcome {
+                RunOutcome::Ok => line!(out, "--- {start}"),
+                RunOutcome::Warnings => line!(out, "--- {start}  warnings"),
+                RunOutcome::Failed => line!(out, "--- {start}  failed"),
+            }
+            run.output.lines().for_each(|output| line!(out, "{output}"));
+        }
+        out
+    }
+}
+
 impl Text for ScheduleUninstallReport {
     fn text(&self) -> String {
         if self.removed { format!("Removed {}\n", self.plist) } else { "Nothing is scheduled.\n".into() }
@@ -556,6 +591,7 @@ impl Text for PsReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::schedule::LogRun;
 
     #[test]
     fn a_hostile_file_name_cannot_forge_lines_or_move_the_cursor() {
@@ -586,6 +622,24 @@ mod tests {
         assert_eq!(number(999), "999");
         assert_eq!(number(12340), "12,340");
         assert_eq!(number(1_000_000), "1,000,000");
+    }
+
+    #[test]
+    fn the_log_text_marks_runs_that_went_wrong() {
+        let run = |outcome, output: &str| LogRun { started: None, outcome, output: output.into() };
+        let report = ScheduleLogReport {
+            log: "/x/log".into(),
+            exists: true,
+            total_runs: 2,
+            runs: vec![run(RunOutcome::Ok, "fine"), run(RunOutcome::Failed, "error: no\nsecond \x1b[31mline")],
+            warnings: vec![],
+        };
+        assert_eq!(
+            report.text(),
+            "--- (no start time)\nfine\n--- (no start time)  failed\nerror: no\nsecond ?[31mline\n"
+        );
+        let none = ScheduleLogReport { runs: vec![], ..report };
+        assert!(none.text().contains("None of the 2 runs"), "{}", none.text());
     }
 
     #[test]

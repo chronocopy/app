@@ -1,15 +1,17 @@
-//! `schedule install`, `schedule uninstall` and `schedule status`: run `backup` from a launchd agent.
+//! `schedule install`, `schedule uninstall`, `schedule status` and `schedule log`: run `backup` from a
+//! launchd agent, and see what it did.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use chrono::{DateTime, FixedOffset, Local, TimeZone};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::report;
 use crate::{
-    domain::schedule::{self, Every},
-    infra::launchd,
+    domain::schedule::{self, Every, RunOutcome},
+    infra::launchd::{self, LogTail},
 };
 
 #[derive(Debug)]
@@ -62,13 +64,46 @@ pub struct ScheduleStatusReport {
     pub warnings: Vec<String>,
 }
 
+/// What `schedule log` shows.
+#[derive(Debug)]
+pub struct LogOptions {
+    /// The newest this many runs; all of them if `None`.
+    pub count: Option<usize>,
+    /// Only runs that ended in an error.
+    pub failed: bool,
+}
+
+/// One scheduled run, as the log has it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LogRun {
+    /// When the run started, in local time; `null` for output that has no start line.
+    pub started: Option<DateTime<FixedOffset>>,
+    pub outcome: RunOutcome,
+    /// Everything the run wrote, without the start line.
+    pub output: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ScheduleLogReport {
+    /// The file that was read.
+    pub log: String,
+    /// The file exists; if not, no scheduled run has written anything yet.
+    pub exists: bool,
+    /// All runs in the file, before `--failed` and `-n`.
+    pub total_runs: usize,
+    /// The runs shown, oldest first.
+    pub runs: Vec<LogRun>,
+    pub warnings: Vec<String>,
+}
+
 report!(
     ScheduleInstallReport => "chronocopy.schedule-install/1",
     ScheduleUninstallReport => "chronocopy.schedule-uninstall/1",
-    ScheduleStatusReport => "chronocopy.schedule-status/1"
+    ScheduleStatusReport => "chronocopy.schedule-status/1",
+    ScheduleLogReport => "chronocopy.schedule-log/1"
 );
 
-fn text(path: &Path) -> Result<String> {
+fn text_of(path: &Path) -> Result<String> {
     path.to_str().map(Into::into).with_context(|| format!("{} is not valid UTF-8", path.display()))
 }
 
@@ -76,19 +111,19 @@ pub fn install(options: &Options) -> Result<ScheduleInstallReport> {
     // Not resolved through symlinks, so that an upgrade behind a link is picked up.
     let program = std::env::current_exe().context("cannot tell where chronocopy is")?;
     let config = std::path::absolute(&options.config).context("invalid config path")?;
-    let mut command = vec![text(&program)?, "--config".into(), text(&config)?];
+    let mut command = vec![text_of(&program)?, "--config".into(), text_of(&config)?];
     command.extend(options.no_mount.then(|| "--no-mount".into()));
     command.extend(["backup".into(), "--timestamp".into()]);
 
     let paths = launchd::paths()?;
-    let log = text(&paths.log)?;
+    let log = text_of(&paths.log)?;
     let agent = schedule::agent(&command, &log, options.every);
     if !options.dry_run {
         launchd::install(&paths, &agent)?;
     }
     Ok(ScheduleInstallReport {
         dry_run: options.dry_run,
-        plist: text(&paths.plist)?,
+        plist: text_of(&paths.plist)?,
         command,
         log,
         every_hours: options.every.hours(),
@@ -100,7 +135,7 @@ pub fn install(options: &Options) -> Result<ScheduleInstallReport> {
 pub fn uninstall() -> Result<ScheduleUninstallReport> {
     let paths = launchd::paths()?;
     let removed = launchd::uninstall(&paths)?;
-    Ok(ScheduleUninstallReport { plist: text(&paths.plist)?, removed, warnings: vec![] })
+    Ok(ScheduleUninstallReport { plist: text_of(&paths.plist)?, removed, warnings: vec![] })
 }
 
 /// The agent file and launchd's view of it. If `launchctl` cannot be asked, the agent counts as not
@@ -111,10 +146,42 @@ pub fn scheduler() -> Result<(Scheduler, Option<String>)> {
         Ok(loaded) => (loaded, None),
         Err(error) => (false, Some(format!("cannot tell whether the scheduled backup is loaded: {error:#}"))),
     };
-    Ok((Scheduler { plist: text(&paths.plist)?, installed: paths.plist.exists(), loaded }, warning))
+    Ok((Scheduler { plist: text_of(&paths.plist)?, installed: paths.plist.exists(), loaded }, warning))
 }
 
 pub fn status() -> Result<ScheduleStatusReport> {
     let (scheduler, warning) = scheduler()?;
     Ok(ScheduleStatusReport { scheduler, warnings: warning.into_iter().collect() })
+}
+
+/// The log of the scheduled runs, from where the agent says it writes.
+pub fn log_file() -> Result<PathBuf> {
+    Ok(launchd::log_path(&launchd::paths()?))
+}
+
+/// Starts watching the log for what is appended from now on.
+pub fn tail() -> Result<LogTail> {
+    Ok(LogTail::at_end(&log_file()?))
+}
+
+pub fn log(options: &LogOptions) -> Result<ScheduleLogReport> {
+    let path = log_file()?;
+    let text = launchd::read_log(&path)?;
+    let all = text.as_deref().map(schedule::runs).unwrap_or_default();
+    let total_runs = all.len();
+    let mut shown: Vec<_> =
+        all.into_iter().filter(|run| !options.failed || run.outcome == RunOutcome::Failed).collect();
+    shown.drain(..shown.len().saturating_sub(options.count.unwrap_or(usize::MAX)));
+    let runs = shown
+        .into_iter()
+        .map(|run| LogRun {
+            started: run
+                .started
+                .and_then(|time| Local.from_local_datetime(&time).earliest())
+                .map(|time| time.fixed_offset()),
+            outcome: run.outcome,
+            output: run.output,
+        })
+        .collect();
+    Ok(ScheduleLogReport { log: text_of(&path)?, exists: text.is_some(), total_runs, runs, warnings: vec![] })
 }

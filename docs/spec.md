@@ -189,6 +189,7 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 | `chronocopy schedule install [--every N]` | Writes and loads a launchd agent that runs `backup` every N hours (see below). `--dry-run` prints it and changes nothing |
 | `chronocopy schedule uninstall` | Unloads and removes that agent; needs no config |
 | `chronocopy schedule status` | Shows whether the agent file exists and whether launchd has it loaded; needs no config |
+| `chronocopy schedule log [-n N \| --all] [--failed] [--follow]` | Shows the output of scheduled runs, one block per run, newest 5 by default (see below); needs no config |
 | `chronocopy ps` | Shows other chronocopy runs: the processes on this Mac and the locks in the repository (see below) |
 | `chronocopy repo init` | Creates the repository layout at `repo` and writes `repo.toml` |
 | `chronocopy config check` | Validates the config and prints the resolved sources and patterns |
@@ -212,6 +213,12 @@ Further flags: `restore --overwrite` replaces files that already exist under `--
 - Installing again or uninstalling stops a run that is in progress, which then writes no snapshot.
 - `install` and `uninstall` need macOS; `--dry-run` works anywhere.
 - `schedule status` reports two facts: whether the agent file exists (`installed`) and whether launchd has the agent loaded (`loaded`, from `launchctl print`; always `false` off macOS). It changes nothing, needs no config and exits 0 whether or not an agent is there. A file that is not loaded, or a loaded agent whose file is gone, is reported as such with the command that fixes it. `status` shows the same answer in its own output. If `launchctl` cannot be run, `loaded` is `false` and a warning says why; it is never an error.
+- `schedule log` shows what the scheduled runs wrote, as runs. It needs no config, NAS or launchd, and only reads.
+  - The file is the `StandardOutPath` of the installed agent file, or `~/Library/Logs/chronocopy.log` if there is no agent file or it cannot be read, so the log of an uninstalled agent can still be read. A missing log is not an error: it says that no scheduled run has written one, and exits 0.
+  - A run starts at a `--- <local time>` line (what `backup --timestamp` prints) and lasts until the next one. Text before the first such line is a run without a start time. A run is `failed` if one of its lines starts with `error:`, else `warnings` if one starts with `warning:`, else `ok`.
+  - It shows the newest 5 runs, oldest first. `-n N` shows the newest N, `--all` every run. `--failed` keeps only failed runs and is applied before `-n`. Output is shown with control characters as `?`.
+  - `--follow` shows the runs, then keeps printing what is appended to the log until interrupted. It cannot be combined with `--json`, `--failed` or `--all`.
+  - `--json` prints `runs` (`started` with the offset or `null`, `outcome`, `output`), `total_runs` before `--failed` and `-n`, the `log` path read and whether it `exists`.
 - **Privacy prompts.** A launchd run is its own “responsible process” for macOS privacy (TCC), so it is asked for the network volume and for each protected folder (Documents, Desktop, …) separately, and a grant is remembered only for a binary with a real code signature. A binary that is unsigned or only linker-signed (what `cargo build` makes) is asked again on every run. The release binary is therefore ad-hoc signed after `lipo` with the fixed identifier `com.chronocopy.cli`, and `schedule install` adds a warning (exit code 2) when the program is unsigned or linker-signed, naming the `codesign --force --sign - --identifier com.chronocopy.cli <program>` fix. A new binary has a new hash and is asked once again, once per area; Full Disk Access for the binary avoids the questions altogether.
 
 **Running runs.** `ps` answers “is something of mine using the NAS right now?”. It takes no lock in the repository and writes and deletes nothing there.
@@ -332,7 +339,7 @@ chronocopy should be easy for an AI agent such as Claude to run safely: it can d
 - Both files are generated from the `clap` definitions and the config and output types by a test (`UPDATE_DOCS=1 cargo test` rewrites them), and CI fails if they are out of date, so the docs always match the binary. Writing into `site/` belongs to stage 2.
 - `chronocopy llm-guide` prints `llms-full.txt` for the installed version, so an agent on a machine without the repo still gets the right reference. `chronocopy help --all` prints every command’s help in one go.
 
-**Machine-readable output.** `--json` on `snapshots`, `ls`, `versions`, `status`, `diff`, `check`, `backup`, `cleanup --dry-run`, `purge --dry-run`, `ps` and `schedule status` prints one JSON document on stdout; warnings and progress go to stderr. Each document starts with `"schema": "chronocopy.<command>/1"`. The schema names of `snapshots` and `repo init` are still `chronocopy.list/1` and `chronocopy.init/1`. Fields are only ever added within a schema version; a breaking change bumps it. Sizes are in bytes and times in ISO 8601 with the offset.
+**Machine-readable output.** `--json` on `snapshots`, `ls`, `versions`, `status`, `diff`, `check`, `backup`, `cleanup --dry-run`, `purge --dry-run`, `ps`, `schedule status` and `schedule log` prints one JSON document on stdout; warnings and progress go to stderr. Each document starts with `"schema": "chronocopy.<command>/1"`. The schema names of `snapshots` and `repo init` are still `chronocopy.list/1` and `chronocopy.init/1`. Fields are only ever added within a schema version; a breaking change bumps it. Sizes are in bytes and times in ISO 8601 with the offset.
 
 **Exit codes.**
 

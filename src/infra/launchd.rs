@@ -2,7 +2,7 @@
 
 use std::{
     fs,
-    io::ErrorKind,
+    io::{ErrorKind, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::{Command, Output},
     thread,
@@ -14,7 +14,7 @@ use anyhow::{Context, Result, bail, ensure};
 use super::{config::home, sys};
 use crate::domain::{
     failure::{Code, Failure},
-    schedule::LABEL,
+    schedule::{self, LABEL},
 };
 
 /// A running backup gets this long to stop; launchd kills it after 20 seconds.
@@ -28,6 +28,52 @@ pub struct Paths {
 pub fn paths() -> Result<Paths> {
     let library = home()?.join("Library");
     Ok(Paths { plist: library.join(format!("LaunchAgents/{LABEL}.plist")), log: library.join("Logs/chronocopy.log") })
+}
+
+/// The file the scheduled runs write to: the one the agent file names, or else the default, so that the
+/// log of an agent that was uninstalled or made by an older version is still found.
+pub fn log_path(paths: &Paths) -> PathBuf {
+    fs::read_to_string(&paths.plist)
+        .ok()
+        .and_then(|plist| schedule::log_path(&plist))
+        .map_or_else(|| paths.log.clone(), PathBuf::from)
+}
+
+/// The text of the log; `None` if nothing has been written yet.
+pub fn read_log(path: &Path) -> Result<Option<String>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("cannot read {}", path.display())),
+    }
+}
+
+/// What is appended to the log from a point on, for `schedule log --follow`.
+pub struct LogTail {
+    path: PathBuf,
+    offset: u64,
+}
+
+impl LogTail {
+    /// Starts at the end of the file as it is now.
+    pub fn at_end(path: &Path) -> Self {
+        Self { path: path.into(), offset: fs::metadata(path).map_or(0, |meta| meta.len()) }
+    }
+
+    /// The text written since the last call. A file that became shorter was replaced, so it is read from
+    /// the start; one that is not there yet gives nothing.
+    pub fn appended(&mut self) -> Result<String> {
+        let Ok(mut file) = fs::File::open(&self.path) else { return Ok(String::new()) };
+        let length = file.metadata().context("cannot read the log")?.len();
+        if length < self.offset {
+            self.offset = 0;
+        }
+        file.seek(SeekFrom::Start(self.offset)).context("cannot read the log")?;
+        let mut bytes = vec![];
+        file.read_to_end(&mut bytes).with_context(|| format!("cannot read {}", self.path.display()))?;
+        self.offset += bytes.len() as u64;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
 }
 
 /// Writes the agent and loads it, replacing one that is already there.
@@ -135,7 +181,26 @@ fn unload() -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::forgotten;
+    use std::{fs, io::Write};
+
+    use super::{LogTail, forgotten};
+
+    #[test]
+    fn the_tail_returns_only_what_was_appended() {
+        let dir = std::env::temp_dir().join(format!("chronocopy-tail-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("log");
+        let mut tail = LogTail::at_end(&path);
+        assert_eq!(tail.appended().unwrap(), "");
+        fs::write(&path, "one\n").unwrap();
+        assert_eq!(tail.appended().unwrap(), "one\n");
+        fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(b"two\n").unwrap();
+        assert_eq!(tail.appended().unwrap(), "two\n");
+        assert_eq!(tail.appended().unwrap(), "");
+        fs::write(&path, "3\n").unwrap();
+        assert_eq!(tail.appended().unwrap(), "3\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn only_a_real_signature_is_remembered() {

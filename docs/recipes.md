@@ -62,11 +62,13 @@ chronocopy diff
 ## Back up automatically
 
 This installs a launchd agent that runs the backup every 4 hours. The second command shows whether the
-agent is installed and loaded, and the third removes it again. Leave out `--every` to back up every hour.
+agent is installed and loaded, the third shows what the runs did (`--failed` keeps only the ones that ended in
+an error), and the fourth removes the agent again. Leave out `--every` to back up every hour.
 
 ```bash
 chronocopy schedule install --every 4
 chronocopy schedule status
+chronocopy schedule log --failed
 chronocopy schedule uninstall
 ```
 

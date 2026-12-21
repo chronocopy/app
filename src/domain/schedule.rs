@@ -2,6 +2,10 @@
 
 use std::str::FromStr;
 
+use chrono::NaiveDateTime;
+use schemars::JsonSchema;
+use serde::Serialize;
+
 /// The name launchd knows the agent by.
 pub const LABEL: &str = "com.chronocopy.backup";
 
@@ -73,9 +77,100 @@ pub fn agent(command: &[String], log: &str, every: Every) -> String {
     )
 }
 
+/// Where the agent file says that the output goes: the inverse of `agent`. `None` if it says nothing.
+pub fn log_path(plist: &str) -> Option<String> {
+    let after = &plist[plist.find("<key>StandardOutPath</key>")?..];
+    let start = after.find("<string>")? + "<string>".len();
+    let text = &after[start..start + after[start..].find("</string>")?];
+    Some(text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+}
+
+/// How a scheduled run ended, by what it wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RunOutcome {
+    Ok,
+    /// A line starts with `warning:`.
+    Warnings,
+    /// A line starts with `error:`.
+    Failed,
+}
+
+/// One run in the log.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LoggedRun {
+    /// Local time of the `--- ` line; none for text before the first one.
+    pub started: Option<NaiveDateTime>,
+    pub output: String,
+    pub outcome: RunOutcome,
+}
+
+/// The runs in the log, oldest first. A run starts at a `--- <local time>` line, which `backup --timestamp`
+/// prints, and lasts until the next one.
+pub fn runs(log: &str) -> Vec<LoggedRun> {
+    let mut runs: Vec<(Option<NaiveDateTime>, Vec<&str>)> = vec![];
+    for line in log.lines() {
+        let stamp =
+            line.strip_prefix("--- ").and_then(|time| NaiveDateTime::parse_from_str(time, "%Y-%m-%d %H:%M:%S").ok());
+        match (stamp, runs.last_mut()) {
+            (None, Some((_, lines))) => lines.push(line),
+            (None, None) => runs.push((None, vec![line])),
+            (Some(_), _) => runs.push((stamp, vec![])),
+        }
+    }
+    let outcome = |lines: &[&str]| {
+        let any = |prefix| lines.iter().any(|line| line.starts_with(prefix));
+        if any("error:") {
+            RunOutcome::Failed
+        } else if any("warning:") {
+            RunOutcome::Warnings
+        } else {
+            RunOutcome::Ok
+        }
+    };
+    runs.into_iter()
+        .map(|(started, lines)| LoggedRun { started, outcome: outcome(&lines), output: lines.join("\n") })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const LOG: &str = "old output\n--- 2026-12-21 09:00:00\nCopied: 0 files\nNothing changed.\n\
+                       --- 2026-12-21 10:00:00\nerror: share not reachable\n\
+                       --- 2026-12-21 11:00:00\nwarning: skipped\nCopied: 1 file\n--- not a time\n";
+
+    #[test]
+    fn the_log_splits_into_runs() {
+        let found = runs(LOG);
+        let outcomes: Vec<_> = found.iter().map(|run| run.outcome).collect();
+        assert_eq!(outcomes, [RunOutcome::Ok, RunOutcome::Ok, RunOutcome::Failed, RunOutcome::Warnings]);
+        assert_eq!(found[0].started, None);
+        assert_eq!(found[0].output, "old output");
+        assert_eq!(found[1].started.unwrap().to_string(), "2026-12-21 09:00:00");
+        assert_eq!(found[1].output, "Copied: 0 files\nNothing changed.");
+        assert_eq!(found[3].output, "warning: skipped\nCopied: 1 file\n--- not a time");
+    }
+
+    #[test]
+    fn an_empty_log_has_no_runs() {
+        assert!(runs("").is_empty());
+        assert_eq!(runs("--- 2026-12-21 09:00:00\n").len(), 1);
+    }
+
+    #[test]
+    fn an_error_wins_over_a_warning() {
+        assert_eq!(runs("--- 2026-12-21 09:00:00\nwarning: a\nerror: b\n")[0].outcome, RunOutcome::Failed);
+    }
+
+    #[test]
+    fn the_agent_names_its_log() {
+        let text = agent(&["/x".into()], "/a & <b>/log", Every(1));
+        assert_eq!(log_path(&text).as_deref(), Some("/a & <b>/log"));
+        assert_eq!(log_path("<plist/>"), None);
+        assert_eq!(log_path("<key>StandardOutPath</key>"), None);
+    }
 
     #[test]
     fn only_hours_that_divide_the_day_are_accepted() {

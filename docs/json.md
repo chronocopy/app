@@ -1920,3 +1920,98 @@ The `diff` command prints the same document as `backup` does, but with the schem
 }
 ```
 
+
+## `chronocopy.schedule-log/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScheduleLogReport",
+  "type": "object",
+  "properties": {
+    "exists": {
+      "description": "The file exists; if not, no scheduled run has written anything yet.",
+      "type": "boolean"
+    },
+    "log": {
+      "description": "The file that was read.",
+      "type": "string"
+    },
+    "runs": {
+      "description": "The runs shown, oldest first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LogRun"
+      }
+    },
+    "total_runs": {
+      "description": "All runs in the file, before `--failed` and `-n`.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "log",
+    "exists",
+    "total_runs",
+    "runs",
+    "warnings"
+  ],
+  "$defs": {
+    "LogRun": {
+      "description": "One scheduled run, as the log has it.",
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/RunOutcome"
+        },
+        "output": {
+          "description": "Everything the run wrote, without the start line.",
+          "type": "string"
+        },
+        "started": {
+          "description": "When the run started, in local time; `null` for output that has no start line.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "outcome",
+        "output"
+      ]
+    },
+    "RunOutcome": {
+      "description": "How a scheduled run ended, by what it wrote.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "ok"
+          ]
+        },
+        {
+          "description": "A line starts with `warning:`.",
+          "type": "string",
+          "const": "warnings"
+        },
+        {
+          "description": "A line starts with `error:`.",
+          "type": "string",
+          "const": "failed"
+        }
+      ]
+    }
+  }
+}
+```
+

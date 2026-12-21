@@ -20,7 +20,7 @@ use crate::{
         ps::PsReport,
         purge::PurgeReport,
         restore::RestoreReport,
-        schedule::{ScheduleInstallReport, ScheduleStatusReport, ScheduleUninstallReport},
+        schedule::{ScheduleInstallReport, ScheduleLogReport, ScheduleStatusReport, ScheduleUninstallReport},
         status::StatusReport,
     },
     domain::failure::Exit,
@@ -120,6 +120,7 @@ fn documents() -> String {
         document::<ScheduleInstallReport>(),
         document::<ScheduleUninstallReport>(),
         document::<ScheduleStatusReport>(),
+        document::<ScheduleLogReport>(),
     ]
     .join("\n")
 }

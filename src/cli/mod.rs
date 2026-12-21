@@ -3,6 +3,7 @@
 mod args;
 mod confirm;
 pub mod docs;
+mod follow;
 mod progress;
 mod render;
 
@@ -209,6 +210,18 @@ fn dispatch(cli: Cli) -> Result<Exit> {
     with_repository(command, context, &path, json)
 }
 
+/// The log needs no config. With `--follow` it keeps going after the runs are shown, from where the file
+/// ended before they were read, so that nothing in between is lost.
+fn schedule_log(count: Option<usize>, failed: bool, follow: bool, json: bool) -> Result<Exit> {
+    if follow && json {
+        bail!(Failure::new(Code::Usage, "--follow cannot print a JSON document", "Leave out --json or --follow."));
+    }
+    let tail = follow.then(schedule::tail).transpose()?;
+    let exit = emit(&schedule::log(&schedule::LogOptions { count, failed })?, json);
+    tail.map(follow::run).transpose()?;
+    Ok(exit)
+}
+
 /// The commands that run before a config is loaded, or without one: there may be none yet.
 fn without_repository(command: &Command, path: &Path, no_mount: bool, json: bool) -> Option<Result<Exit>> {
     Some(match command {
@@ -220,6 +233,9 @@ fn without_repository(command: &Command, path: &Path, no_mount: bool, json: bool
         Command::Config(ConfigCommand::Reveal) => config_open::reveal(path).map(|report| emit(&report, json)),
         Command::Schedule(ScheduleCommand::Uninstall) => schedule::uninstall().map(|report| emit(&report, json)),
         Command::Schedule(ScheduleCommand::Status) => schedule::status().map(|report| emit(&report, json)),
+        Command::Schedule(ScheduleCommand::Log { runs, all, failed, follow }) => {
+            schedule_log(if *all { None } else { Some(runs.unwrap_or(5)) }, *failed, *follow, json)
+        }
         // Lists what runs here even without a config, so it loads it itself.
         Command::Ps => {
             let config = Config::load(path).inspect(|config| warn(config.warning.clone()));
@@ -297,6 +313,8 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
         | Command::Config(
             ConfigCommand::Init | ConfigCommand::Path | ConfigCommand::Edit { .. } | ConfigCommand::Reveal,
         )
-        | Command::Schedule(ScheduleCommand::Uninstall | ScheduleCommand::Status) => Exit::Success,
+        | Command::Schedule(ScheduleCommand::Uninstall | ScheduleCommand::Status | ScheduleCommand::Log { .. }) => {
+            Exit::Success
+        }
     })
 }

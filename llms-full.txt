@@ -472,6 +472,7 @@ Commands:
   install    Write and load the launchd agent; installing again replaces it
   uninstall  Unload and remove the launchd agent
   status     Show whether the launchd agent is installed and loaded
+  log        Show the output of the scheduled runs, the newest 5 by default
 
 Options:
       --config <FILE>
@@ -553,6 +554,39 @@ Options:
 
       --json
           Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy schedule log`
+
+```text
+Show the output of the scheduled runs, the newest 5 by default
+
+Usage: chronocopy schedule log [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+  -n, --runs <N>
+          Show the newest N runs
+
+      --all
+          Show every run
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --failed
+          Only runs that ended in an error
+
+      --json
+          Print the result as one JSON document on stdout
+
+      --follow
+          Keep printing new output until interrupted
 
   -h, --help
           Print help
@@ -2936,6 +2970,101 @@ The `diff` command prints the same document as `backup` does, but with the schem
 }
 ```
 
+
+## `chronocopy.schedule-log/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScheduleLogReport",
+  "type": "object",
+  "properties": {
+    "exists": {
+      "description": "The file exists; if not, no scheduled run has written anything yet.",
+      "type": "boolean"
+    },
+    "log": {
+      "description": "The file that was read.",
+      "type": "string"
+    },
+    "runs": {
+      "description": "The runs shown, oldest first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LogRun"
+      }
+    },
+    "total_runs": {
+      "description": "All runs in the file, before `--failed` and `-n`.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "log",
+    "exists",
+    "total_runs",
+    "runs",
+    "warnings"
+  ],
+  "$defs": {
+    "LogRun": {
+      "description": "One scheduled run, as the log has it.",
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/RunOutcome"
+        },
+        "output": {
+          "description": "Everything the run wrote, without the start line.",
+          "type": "string"
+        },
+        "started": {
+          "description": "When the run started, in local time; `null` for output that has no start line.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "outcome",
+        "output"
+      ]
+    },
+    "RunOutcome": {
+      "description": "How a scheduled run ended, by what it wrote.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "ok"
+          ]
+        },
+        {
+          "description": "A line starts with `warning:`.",
+          "type": "string",
+          "const": "warnings"
+        },
+        {
+          "description": "A line starts with `error:`.",
+          "type": "string",
+          "const": "failed"
+        }
+      ]
+    }
+  }
+}
+```
+
 # Recipes
 
 This page collects the tasks that people most often want to carry out with chronocopy. Files are
@@ -3000,11 +3129,13 @@ chronocopy diff
 ## Back up automatically
 
 This installs a launchd agent that runs the backup every 4 hours. The second command shows whether the
-agent is installed and loaded, and the third removes it again. Leave out `--every` to back up every hour.
+agent is installed and loaded, the third shows what the runs did (`--failed` keeps only the ones that ended in
+an error), and the fourth removes the agent again. Leave out `--every` to back up every hour.
 
 ```bash
 chronocopy schedule install --every 4
 chronocopy schedule status
+chronocopy schedule log --failed
 chronocopy schedule uninstall
 ```
 
