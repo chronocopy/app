@@ -465,4 +465,3 @@ also read about all the commands in [docs/commands.md](docs/commands.md).
 
 If you would like to work on chronocopy itself, [DEVELOPMENT.md](DEVELOPMENT.md) will guide you
 through it. The project is released under the MIT licence.
-
