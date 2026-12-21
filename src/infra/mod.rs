@@ -3,6 +3,7 @@ pub mod files;
 pub mod interrupt;
 pub mod launchd;
 pub mod mount;
+pub mod open;
 pub mod processes;
 pub mod repo;
 pub mod scan;

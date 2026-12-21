@@ -13,6 +13,7 @@ use crate::{
         config_check::ConfigReport,
         config_evaluate::EvaluateReport,
         config_init::ConfigInitReport,
+        config_open::{ConfigEditReport, ConfigPathReport},
         history::{ListReport, LsReport, VersionsReport},
         init::InitReport,
         ps::PsReport,
@@ -362,10 +363,22 @@ impl Text for ConfigInitReport {
         let usual = default_path().is_ok_and(|path| path.display().to_string() == self.path);
         let config = if usual { String::new() } else { format!(" --config '{}'", self.path) };
         format!(
-            "Created {}\nNext: set `repo` (or `[smb]`) and the [[source]] folders, then run\n  \
-             chronocopy{config} config check\n  chronocopy{config} repo init\n",
+            "Created {}\nNext: set `repo` (or `[smb]`) and the [[source]] folders with\n  \
+             chronocopy{config} config edit\nthen run\n  chronocopy{config} config check\n  chronocopy{config} repo init\n",
             self.path
         )
+    }
+}
+
+impl Text for ConfigPathReport {
+    fn text(&self) -> String {
+        format!("{}\n", self.path)
+    }
+}
+
+impl Text for ConfigEditReport {
+    fn text(&self) -> String {
+        format!("Edited {}\n", self.path)
     }
 }
 

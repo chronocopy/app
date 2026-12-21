@@ -204,6 +204,15 @@ pub struct Config {
     pub warning: Option<String>,
 }
 
+/// The error for a config file that is not there.
+pub fn missing(path: &Path) -> Failure {
+    Failure::new(
+        Code::Config,
+        format!("no config file at {}", path.display()),
+        "Create one with `chronocopy config init`.",
+    )
+}
+
 pub fn default_path() -> Result<PathBuf> {
     Ok(home()?.join(".config/chronocopy/config.toml"))
 }
@@ -241,11 +250,7 @@ impl Config {
             Failure::new(Code::Config, format!("config {}: {message}", path.display()), hint)
         };
         let text = fs::read_to_string(path).map_err(|error| match error.kind() {
-            ErrorKind::NotFound => Failure::new(
-                Code::Config,
-                format!("no config file at {}", path.display()),
-                "Create one with `chronocopy config init`.",
-            ),
+            ErrorKind::NotFound => missing(path),
             _ => failure(error.to_string()),
         })?;
         let file: ConfigFile = toml::from_str(&text).map_err(|error| failure(describe(&text, &error)))?;

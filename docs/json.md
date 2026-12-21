@@ -1443,6 +1443,70 @@ The `diff` command prints the same document as `backup` does, but with the schem
 ```
 
 
+## `chronocopy.config-path/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConfigPathReport",
+  "description": "Where the config file is, for `config path` and `config reveal`.",
+  "type": "object",
+  "properties": {
+    "exists": {
+      "description": "Whether the file is there.",
+      "type": "boolean"
+    },
+    "path": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "path",
+    "exists",
+    "warnings"
+  ]
+}
+```
+
+
+## `chronocopy.config-edit/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConfigEditReport",
+  "type": "object",
+  "properties": {
+    "editor": {
+      "description": "The editor command that was run.",
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "warnings": {
+      "description": "Problems the config has after the edit.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "path",
+    "editor",
+    "warnings"
+  ]
+}
+```
+
+
 ## `chronocopy.config-evaluate/1`
 
 ```json

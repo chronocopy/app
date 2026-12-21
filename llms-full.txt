@@ -560,6 +560,9 @@ Usage: chronocopy config [OPTIONS] <COMMAND>
 
 Commands:
   init      Write a starter config file to edit; never overwrites one
+  path      Print where the config file is
+  edit      Open the config file in an editor, then check it
+  reveal    Show the config file in Finder
   check     Validate the config and print what it resolves to
   evaluate  List the files the config selects, with their sizes, as the next backup would see them
 
@@ -583,6 +586,72 @@ Options:
 Write a starter config file to edit; never overwrites one
 
 Usage: chronocopy config init [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy config path`
+
+```text
+Print where the config file is
+
+Usage: chronocopy config path [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy config edit`
+
+```text
+Open the config file in an editor, then check it
+
+Usage: chronocopy config edit [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --editor <CMD>
+          Editor command [default: $VISUAL, $EDITOR, then nano, mcedit or vi]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy config reveal`
+
+```text
+Show the config file in Finder
+
+Usage: chronocopy config reveal [OPTIONS]
 
 Options:
       --config <FILE>
@@ -2377,6 +2446,70 @@ The `diff` command prints the same document as `backup` does, but with the schem
   },
   "required": [
     "path",
+    "warnings"
+  ]
+}
+```
+
+
+## `chronocopy.config-path/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConfigPathReport",
+  "description": "Where the config file is, for `config path` and `config reveal`.",
+  "type": "object",
+  "properties": {
+    "exists": {
+      "description": "Whether the file is there.",
+      "type": "boolean"
+    },
+    "path": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "path",
+    "exists",
+    "warnings"
+  ]
+}
+```
+
+
+## `chronocopy.config-edit/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConfigEditReport",
+  "type": "object",
+  "properties": {
+    "editor": {
+      "description": "The editor command that was run.",
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "warnings": {
+      "description": "Problems the config has after the edit.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "path",
+    "editor",
     "warnings"
   ]
 }

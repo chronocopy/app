@@ -190,6 +190,16 @@ pub enum ScheduleCommand {
 pub enum ConfigCommand {
     /// Write a starter config file to edit; never overwrites one
     Init,
+    /// Print where the config file is
+    Path,
+    /// Open the config file in an editor, then check it
+    Edit {
+        /// Editor command [default: $VISUAL, $EDITOR, then nano, mcedit or vi]
+        #[arg(long, value_name = "CMD")]
+        editor: Option<String>,
+    },
+    /// Show the config file in Finder
+    Reveal,
     /// Validate the config and print what it resolves to
     Check {
         /// Also connect to the NAS and check that the repository is writable

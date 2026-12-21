@@ -117,6 +117,12 @@ keep_days = 90                    # default for `cleanup`; --keep-days overrides
 
 `chronocopy config init` writes a starter file to the same place: the commented example, built into the binary, with this Mac’s name as `host` and mode `0600`. It never overwrites a file. A command that finds no config says to run it.
 
+`chronocopy config path` prints where the config file is, so a script can use it (`cat "$(chronocopy config path)"`); it works before `config init`. JSON schema `chronocopy.config-path/1`, with `exists`.
+
+`chronocopy config edit` opens the file in an editor and waits for it: `--editor`, else `$VISUAL`, else `$EDITOR`, else the first of `nano`, `mcedit` and `vi` on `PATH`. The editor may have arguments (`code -w`); it is split on spaces and run without a shell, and only the file's path is added, so the SMB password never reaches a command line. A missing file is an error that says to run `config init`; `edit` never creates one. When the editor exits successfully the file is loaded once, and a problem in it (a mistake, or a password that others can read) is a warning with exit code 2. An editor that returns before the file is saved, such as `code` without `-w`, makes that check see the old file. Needs no NAS. JSON schema `chronocopy.config-edit/1`.
+
+`chronocopy config reveal` selects the file in Finder (`open -R`), for those who would rather not use a terminal editor. It reports like `config path`, needs the file to exist, and is macOS only.
+
 **`.gitignore` files.** `gitignore = true` on a source makes it skip what the `.gitignore` files inside it ignore. It is off by default.
 
 - Every `.gitignore` from the source root down is read and applies to its own folder and everything below. A deeper file wins, `!` re-includes, and nothing inside an ignored folder can be re-included, as in git.
@@ -188,6 +194,9 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 | `chronocopy config check` | Validates the config and prints the resolved sources and patterns |
 | `chronocopy config evaluate` | Lists every file the config selects, with its size, per source: the same scan `backup` and `diff` start from, without the NAS or any comparison |
 | `chronocopy config init` | Writes a starter config file to edit; never overwrites one |
+| `chronocopy config path` | Prints where the config file is |
+| `chronocopy config edit [--editor <cmd>]` | Opens the config file in `$VISUAL`, `$EDITOR`, nano or mcedit, then checks it |
+| `chronocopy config reveal` | Shows the config file in Finder |
 | `chronocopy llm-guide` | Prints `llms-full.txt` for the installed version |
 | `chronocopy help --all` | Prints the help of every command |
 

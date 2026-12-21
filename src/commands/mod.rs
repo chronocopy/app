@@ -6,6 +6,7 @@ pub mod cleanup;
 pub mod config_check;
 pub mod config_evaluate;
 pub mod config_init;
+pub mod config_open;
 pub mod history;
 pub mod init;
 pub mod maintenance;

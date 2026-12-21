@@ -24,7 +24,7 @@ use self::{
 };
 use crate::{
     commands::{
-        backup, check, cleanup, config_check, config_evaluate, config_init, history, init,
+        backup, check, cleanup, config_check, config_evaluate, config_init, config_open, history, init,
         progress::Progress,
         ps, purge, restore, schedule,
         session::{Link, Session},
@@ -213,6 +213,11 @@ fn dispatch(cli: Cli) -> Result<u8> {
 fn without_repository(command: &Command, path: &Path, no_mount: bool, json: bool) -> Option<Result<u8>> {
     Some(match command {
         Command::Config(ConfigCommand::Init) => config_init::run(path).map(|report| emit(&report, json)),
+        Command::Config(ConfigCommand::Path) => config_open::path(path).map(|report| emit(&report, json)),
+        Command::Config(ConfigCommand::Edit { editor }) => {
+            config_open::edit(path, editor.as_deref()).map(|report| emit(&report, json))
+        }
+        Command::Config(ConfigCommand::Reveal) => config_open::reveal(path).map(|report| emit(&report, json)),
         Command::Schedule(ScheduleCommand::Uninstall) => schedule::uninstall().map(|report| emit(&report, json)),
         Command::Schedule(ScheduleCommand::Status) => schedule::status().map(|report| emit(&report, json)),
         // Lists what runs here even without a config, so it loads it itself.
@@ -289,7 +294,9 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
         Command::LlmGuide
         | Command::Help { .. }
         | Command::Ps
-        | Command::Config(ConfigCommand::Init)
+        | Command::Config(
+            ConfigCommand::Init | ConfigCommand::Path | ConfigCommand::Edit { .. } | ConfigCommand::Reveal,
+        )
         | Command::Schedule(ScheduleCommand::Uninstall | ScheduleCommand::Status) => 0,
     })
 }

@@ -6,6 +6,12 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `config edit` opens the config file in `--editor`, `$VISUAL`, `$EDITOR`, or else nano, mcedit or vi, and
+  checks the file when the editor closes. `config reveal` shows it in Finder, and `config path` prints
+  where it is. `config init` now points to `config edit`.
+
 ## [0.0.5] - 2026-12-21
 
 ### Changed

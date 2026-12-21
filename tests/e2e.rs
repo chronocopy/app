@@ -640,3 +640,45 @@ fn an_unreachable_share_fails_cleanly_without_showing_the_password() {
         assert!(!format!("{}{}", run.out, run.err).contains("not-a-real-pw"));
     }
 }
+
+#[test]
+fn config_edit_opens_the_file_and_checks_it_afterwards() {
+    let env = Env::new();
+    let editor = |text: &str| {
+        let script = env.path("editor.sh");
+        fs::write(&script, format!("#!/bin/sh\nprintf '%s\\n' '{text}' >> \"$1\"\n")).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        script.display().to_string()
+    };
+
+    let fine = env.run(&["--json", "config", "edit", "--editor", &editor("# edited")]).exits(0).json();
+    assert_eq!(fine["schema"], "chronocopy.config-edit/1");
+    assert_eq!(fine["path"], env.path("config.toml").display().to_string());
+    assert!(env.read("config.toml").ends_with("# edited\n"));
+
+    let broken = env.run(&["config", "edit", "--editor", &editor("not = [valid")]).exits(2);
+    assert!(broken.err.contains("config check"), "{}", broken.err);
+
+    let failing = env.run(&["config", "edit", "--editor", "false"]).exits(1);
+    assert!(failing.err.contains("false ended with"), "{}", failing.err);
+}
+
+#[test]
+fn config_edit_and_reveal_need_the_file_but_path_does_not() {
+    let env = Env::new();
+    let missing = env.path("none/config.toml");
+    let run = |arguments: &[&str]| env.run_with(&missing, arguments);
+
+    for arguments in [&["config", "edit", "--editor", "true"][..], &["config", "reveal"]] {
+        let failed = run(arguments).exits(1);
+        assert!(failed.err.contains("config init"), "{}", failed.err);
+    }
+    assert!(!env.exists("none"), "nothing is created");
+
+    let path = run(&["--json", "config", "path"]).exits(0).json();
+    assert_eq!(path["schema"], "chronocopy.config-path/1");
+    assert_eq!(path["exists"], false);
+    assert_eq!(run(&["config", "path"]).exits(0).out, format!("{}\n", missing.display()));
+    let found = env.run(&["--json", "config", "path"]).exits(0).json();
+    assert_eq!(found["exists"], true);
+}

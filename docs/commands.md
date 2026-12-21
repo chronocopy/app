@@ -539,6 +539,9 @@ Usage: chronocopy config [OPTIONS] <COMMAND>
 
 Commands:
   init      Write a starter config file to edit; never overwrites one
+  path      Print where the config file is
+  edit      Open the config file in an editor, then check it
+  reveal    Show the config file in Finder
   check     Validate the config and print what it resolves to
   evaluate  List the files the config selects, with their sizes, as the next backup would see them
 
@@ -562,6 +565,72 @@ Options:
 Write a starter config file to edit; never overwrites one
 
 Usage: chronocopy config init [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy config path`
+
+```text
+Print where the config file is
+
+Usage: chronocopy config path [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy config edit`
+
+```text
+Open the config file in an editor, then check it
+
+Usage: chronocopy config edit [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --editor <CMD>
+          Editor command [default: $VISUAL, $EDITOR, then nano, mcedit or vi]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy config reveal`
+
+```text
+Show the config file in Finder
+
+Usage: chronocopy config reveal [OPTIONS]
 
 Options:
       --config <FILE>
