@@ -10,7 +10,10 @@ use chronocopy::{
         backup::{self, Options},
         progress::{Event, Progress},
     },
-    domain::failure::{Code, Failure},
+    domain::{
+        failure::{Code, Failure},
+        types::Jobs,
+    },
 };
 use support::{Env, noise, tree};
 
@@ -165,10 +168,12 @@ fn a_file_that_vanishes_before_publishing_stops_the_snapshot() {
         env.write(&format!("docs/{name}.txt"), name);
     }
     let mut session = env.session();
+    // One at a time, so that nothing is written while the folder is being deleted.
+    session.config.jobs = Jobs::new(1).unwrap();
     let objects = env.repo().join("objects");
     // A rename that the share did not keep: everything stored so far is gone when the run looks again.
     session.progress = Progress::new(move |event| {
-        if matches!(event, Event::FileDone(_)) {
+        if matches!(event, Event::FileDone(..)) {
             let _ = fs::remove_dir_all(&objects);
         }
     });

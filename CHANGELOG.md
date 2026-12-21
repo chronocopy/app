@@ -6,6 +6,15 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `jobs` in the config file sets how many files `backup` copies at the same time, from 1 to 16.
+  `config check` shows it, and the live progress line says how many more files are being copied.
+
+### Changed
+
+- `backup` copies 4 files at once unless `jobs` says otherwise. Set `jobs = 1` for one at a time.
+
 ## [0.0.7] - 2026-12-21
 
 ### Changed

@@ -96,6 +96,7 @@ A typical configuration looks like this:
 ```toml
 repo = "/Volumes/backup/chronocopy"   # or use [smb], see below
 host = "my-mac"
+jobs = 4   # files copied at once
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]
 
@@ -117,6 +118,10 @@ keep_days = 90
 - **`host`** is the name under which this Mac appears in the backup. It is worth setting it yourself,
   because the name that macOS reports can change from one network to another, and chronocopy would
   treat a new name as the start of a completely new history.
+- **`jobs`** is how many files `backup` copies at the same time, from 1 to 16. It is 4 when you leave
+  it out. Every file has to wait for the NAS to answer several times, so copying a few at once makes
+  a backup with many small files much faster. Like `host`, it has to stand above the first section in
+  square brackets.
 - **`[[source]]`** describes one folder that you want to back up, and you can add as many of these
   blocks as you like, as long as each one has its own unique `name`.
 
@@ -191,7 +196,7 @@ chronocopy backup
 
 This copies the new and changed files and then writes a **snapshot**, which is a list of everything in
 your folders as it looks at that moment. If nothing has changed since the last time, no snapshot is
-written. Should you need to stop a backup, press Ctrl-C once and chronocopy will finish the file it is
+written. Should you need to stop a backup, press Ctrl-C once and chronocopy will finish the files it is
 working on and stop without writing a snapshot, or press it a second time if you want it to quit
 immediately.
 

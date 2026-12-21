@@ -114,6 +114,27 @@ impl RelPath {
 string_type!(RelPath);
 display_inner!(RelPath);
 
+/// How many files a backup stores at the same time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Jobs(u32);
+
+impl Jobs {
+    pub fn new(count: u32) -> Result<Self> {
+        ensure!((1..=16).contains(&count), "`jobs` must be from 1 to 16, not {count}");
+        Ok(Self(count))
+    }
+
+    pub fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for Jobs {
+    fn default() -> Self {
+        Self(4)
+    }
+}
+
 /// BLAKE3 of a file's content.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]

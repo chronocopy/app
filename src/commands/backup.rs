@@ -1,9 +1,16 @@
 //! `backup` and `diff`: the same comparison, with or without copying.
 
 use std::{
+    cell::RefCell,
+    collections::HashSet,
     fs,
     io::ErrorKind,
-    path::{Path, PathBuf},
+    path::Path,
+    sync::{
+        Condvar, Mutex, PoisonError,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
@@ -24,11 +31,12 @@ use crate::{
         manifest::{FileEntry, Manifest, SourceRoot, Tombstone},
         plan::{Change, Plan, Scanned, Transfer},
         refs::StoredFile,
-        types::{ContentHash, RelPath, SnapshotId, SourceName, Store},
+        types::{ContentHash, HostName, RelPath, SnapshotId, SourceName, Store},
     },
     infra::{
         config::Source,
         files::{Copied, CopyError, hash_file, mtime_nanos},
+        interrupt::Interrupt,
         repo::Repo,
     },
 };
@@ -184,16 +192,13 @@ pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
         files: plan.transfers.len() as u64,
         bytes: plan.transfers.iter().map(|t| t.scanned.size).sum(),
     });
-    for transfer in plan.transfers {
-        session.interrupt.check()?;
-        let source = source_path(session, &transfer)?;
-        session.progress.emit(Event::File { name: &transfer.key.to_string(), size: transfer.scanned.size });
-        let stored = store(repo, session, &source, &transfer);
-        session.progress.emit(Event::FileDone(match &stored {
-            Ok((_, true)) => Outcome::Done,
-            Ok((_, false)) => Outcome::AlreadyStored,
-            Err(_) => Outcome::Skipped,
-        }));
+    let results = store_all(session, &plan.transfers);
+    for (transfer, stored) in plan.transfers.into_iter().zip(results) {
+        // Files are taken in order, so an error that ends the run comes before any file it left out.
+        let Some(stored) = stored else {
+            session.interrupt.check()?;
+            bail!("{} was never stored, so no snapshot was written", transfer.key);
+        };
         match stored {
             Ok((hash, copied)) => {
                 let Scanned { size, mtime, mode } = transfer.scanned;
@@ -268,83 +273,201 @@ fn write(repo: &Repo, mut manifest: Manifest) -> Result<SnapshotId> {
     Ok(manifest.id)
 }
 
-fn source_path(session: &Session, transfer: &Transfer) -> Result<PathBuf> {
-    let source = Source::find(&session.config.sources, &transfer.key.source)
-        .with_context(|| format!("source {} is not in the config", transfer.key.source))?;
-    Ok(source.path.join(transfer.key.path.as_str()))
-}
-
 enum Failed {
     /// Only this file is affected: warn and keep its previous entry.
     Skip(String),
     Stop(anyhow::Error),
 }
 
-/// Makes sure the file's content is in the repository. Returns its hash and whether it was copied.
-fn store(repo: &Repo, session: &Session, path: &Path, transfer: &Transfer) -> Result<(ContentHash, bool), Failed> {
-    let attempt = || store_once(repo, session, path, transfer);
-    // A dropped connection often comes back, so a failed write gets a second try.
-    let result = attempt().or_else(|error| match error {
-        CopyError::Destination(_) => attempt(),
-        other => Err(other),
-    });
-    let key = &transfer.key;
-    result.map_err(|error| match error {
-        CopyError::Source(error) => Failed::Skip(format!("cannot read {key}, keeping its last backup: {error}")),
-        CopyError::Changed => Failed::Skip(format!("{key} changed while it was read, keeping its last backup")),
-        CopyError::Destination(error) if concerns_one_file(error.kind()) => {
-            Failed::Skip(format!("cannot store {key} on the share, keeping its last backup: {error}"))
+type Stored = Result<(ContentHash, bool), Failed>;
+
+/// What the storing of one file tells the thread that reports progress.
+enum Message {
+    Started(usize),
+    Bytes(usize, Stage, u64),
+    Done(usize, Stored),
+}
+
+/// Stores the files, as many at a time as the config says. One result per transfer, `None` for a file that
+/// was never started. Only the calling thread reports progress.
+fn store_all(session: &Session, transfers: &[Transfer]) -> Vec<Option<Stored>> {
+    let copier = Copier {
+        repo: &session.repo,
+        host: &session.config.host,
+        sources: &session.config.sources,
+        interrupt: &session.interrupt,
+        claims: Claims::default(),
+        next: AtomicUsize::new(0),
+        failed: AtomicBool::new(false),
+    };
+    let results = RefCell::new(transfers.iter().map(|_| None).collect::<Vec<_>>());
+    // A file's place in the plan is its id.
+    let show = |message| match message {
+        Message::Started(id) => {
+            let transfer: &Transfer = &transfers[id];
+            session.progress.emit(Event::File { id, name: &transfer.key.to_string(), size: transfer.scanned.size });
         }
-        CopyError::Destination(error) => Failed::Stop(
-            Failure::new(
-                Code::Repository,
-                format!("cannot write to the repository: {error}"),
-                "Check the NAS connection and its free space, then run the backup again.",
-            )
-            .into(),
-        ),
-    })
+        Message::Bytes(id, stage, count) => session.progress.bytes(id, stage, count),
+        Message::Done(id, stored) => {
+            let outcome = match &stored {
+                Ok((_, true)) => Outcome::Done,
+                Ok((_, false)) => Outcome::AlreadyStored,
+                Err(_) => Outcome::Skipped,
+            };
+            session.progress.emit(Event::FileDone(id, outcome));
+            results.borrow_mut()[id] = Some(stored);
+        }
+    };
+
+    let jobs = (session.config.jobs.get() as usize).min(transfers.len());
+    if jobs <= 1 {
+        copier.work(transfers, &show);
+    } else {
+        thread::scope(|scope| {
+            let (sender, receiver) = mpsc::channel();
+            for _ in 0..jobs {
+                let (sender, copier) = (sender.clone(), &copier);
+                // The receiver outlives the workers, so sending cannot fail.
+                scope.spawn(move || copier.work(transfers, &|message| drop(sender.send(message))));
+            }
+            drop(sender);
+            receiver.into_iter().for_each(&show);
+        });
+    }
+    results.into_inner()
+}
+
+/// What storing files needs. Unlike `Session`, it can be shared between threads.
+struct Copier<'a> {
+    repo: &'a Repo,
+    host: &'a HostName,
+    sources: &'a [Source],
+    interrupt: &'a Interrupt,
+    claims: Claims,
+    /// The index of the next file to take.
+    next: AtomicUsize,
+    /// Raised by the first error that ends the run.
+    failed: AtomicBool,
+}
+
+impl Copier<'_> {
+    /// Takes one file after the other until none is left or the run is over.
+    fn work(&self, transfers: &[Transfer], tell: &dyn Fn(Message)) {
+        while !self.failed.load(Ordering::SeqCst) && self.interrupt.check().is_ok() {
+            let index = self.next.fetch_add(1, Ordering::SeqCst);
+            let Some(transfer) = transfers.get(index) else { break };
+            tell(Message::Started(index));
+            let stored = self.store(transfer, &|stage, count| tell(Message::Bytes(index, stage, count)));
+            if matches!(stored, Err(Failed::Stop(_))) {
+                self.failed.store(true, Ordering::SeqCst);
+            }
+            tell(Message::Done(index, stored));
+        }
+    }
+
+    /// Makes sure the file's content is in the repository. Returns its hash and whether it was copied.
+    fn store(&self, transfer: &Transfer, on_bytes: &dyn Fn(Stage, u64)) -> Stored {
+        let key = &transfer.key;
+        let source = Source::find(self.sources, &key.source)
+            .with_context(|| format!("source {} is not in the config", key.source))
+            .map_err(Failed::Stop)?;
+        let path = source.path.join(key.path.as_str());
+        let attempt = || self.store_once(&path, transfer, on_bytes);
+        // A dropped connection often comes back, so a failed write gets a second try.
+        let result = attempt().or_else(|error| match error {
+            CopyError::Destination(_) => attempt(),
+            other => Err(other),
+        });
+        result.map_err(|error| match error {
+            CopyError::Source(error) => Failed::Skip(format!("cannot read {key}, keeping its last backup: {error}")),
+            CopyError::Changed => Failed::Skip(format!("{key} changed while it was read, keeping its last backup")),
+            CopyError::Destination(error) if concerns_one_file(error.kind()) => {
+                Failed::Skip(format!("cannot store {key} on the share, keeping its last backup: {error}"))
+            }
+            CopyError::Destination(error) => Failed::Stop(
+                Failure::new(
+                    Code::Repository,
+                    format!("cannot write to the repository: {error}"),
+                    "Check the NAS connection and its free space, then run the backup again.",
+                )
+                .into(),
+            ),
+        })
+    }
+
+    fn store_once(
+        &self,
+        path: &Path,
+        transfer: &Transfer,
+        on_bytes: &dyn Fn(Stage, u64),
+    ) -> Result<(ContentHash, bool), CopyError> {
+        let repo = self.repo;
+        let scanned = &transfer.scanned;
+        let unchanged =
+            || fs::metadata(path).is_ok_and(|m| m.len() == scanned.size && mtime_nanos(&m) == scanned.mtime);
+        let complete = |copied: &Copied| copied.size == scanned.size && unchanged();
+        let read = |count| on_bytes(Stage::Reading, count);
+        let copying = |count| on_bytes(Stage::Copying, count);
+        match transfer.store {
+            Store::Object => {
+                let hash = hash_file(path, read).map_err(CopyError::Source)?;
+                // A twin of this file waits here, and then finds the content stored.
+                let _claim = self.claims.claim(hash);
+                if repo.has(&StoredFile::Object(hash), scanned.size) {
+                    return if unchanged() { Ok((hash, false)) } else { Err(CopyError::Changed) };
+                }
+                repo.put_object(path, hash, scanned.mtime, &copying, complete)?;
+                Ok((hash, true))
+            }
+            Store::Current => {
+                let file = StoredFile::Current(self.host.clone(), transfer.key.clone());
+                // Spare the upload of a large file whose copy on the share already has this content.
+                if let Some(before) = &transfer.previous
+                    && before.store == Store::Current
+                    && before.size == scanned.size
+                    && repo.holds_current(&file, before.size, before.mtime)
+                    && hash_file(path, read).map_err(CopyError::Source)? == before.hash
+                    && unchanged()
+                {
+                    repo.set_mtime(&file, scanned.mtime);
+                    return Ok((before.hash, false));
+                }
+                Ok((repo.put(path, &file, scanned.mtime, &copying, complete)?.hash, true))
+            }
+        }
+    }
+}
+
+/// The contents being stored right now, so that the same bytes are never uploaded twice at once.
+#[derive(Default)]
+struct Claims {
+    taken: Mutex<HashSet<ContentHash>>,
+    released: Condvar,
+}
+
+impl Claims {
+    fn claim(&self, hash: ContentHash) -> Claim<'_> {
+        let taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut taken =
+            self.released.wait_while(taken, |taken| taken.contains(&hash)).unwrap_or_else(PoisonError::into_inner);
+        taken.insert(hash);
+        Claim { claims: self, hash }
+    }
+}
+
+struct Claim<'a> {
+    claims: &'a Claims,
+    hash: ContentHash,
+}
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        self.claims.taken.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.hash);
+        self.claims.released.notify_all();
+    }
 }
 
 fn concerns_one_file(kind: ErrorKind) -> bool {
     use ErrorKind::{DirectoryNotEmpty, InvalidFilename, InvalidInput, IsADirectory, NotADirectory};
     matches!(kind, DirectoryNotEmpty | InvalidFilename | InvalidInput | IsADirectory | NotADirectory)
-}
-
-fn store_once(
-    repo: &Repo,
-    session: &Session,
-    path: &Path,
-    transfer: &Transfer,
-) -> Result<(ContentHash, bool), CopyError> {
-    let scanned = &transfer.scanned;
-    let unchanged = || fs::metadata(path).is_ok_and(|m| m.len() == scanned.size && mtime_nanos(&m) == scanned.mtime);
-    let complete = |copied: &Copied| copied.size == scanned.size && unchanged();
-    let read = |count| session.progress.bytes(Stage::Reading, count);
-    let copying = |count| session.progress.bytes(Stage::Copying, count);
-    match transfer.store {
-        Store::Object => {
-            let hash = hash_file(path, read).map_err(CopyError::Source)?;
-            if repo.has(&StoredFile::Object(hash), scanned.size) {
-                return if unchanged() { Ok((hash, false)) } else { Err(CopyError::Changed) };
-            }
-            repo.put_object(path, hash, scanned.mtime, &copying, complete)?;
-            Ok((hash, true))
-        }
-        Store::Current => {
-            let file = StoredFile::Current(session.config.host.clone(), transfer.key.clone());
-            // Spare the upload of a large file whose copy on the share already has this content.
-            if let Some(before) = &transfer.previous
-                && before.store == Store::Current
-                && before.size == scanned.size
-                && repo.holds_current(&file, before.size, before.mtime)
-                && hash_file(path, read).map_err(CopyError::Source)? == before.hash
-                && unchanged()
-            {
-                repo.set_mtime(&file, scanned.mtime);
-                return Ok((before.hash, false));
-            }
-            Ok((repo.put(path, &file, scanned.mtime, &copying, complete)?.hash, true))
-        }
-    }
 }

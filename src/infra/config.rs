@@ -19,7 +19,7 @@ use crate::{
         pattern::Rules,
         size::{self, LargeFiles},
         smb::SmbAddress,
-        types::{HostName, RelPath, SourceName},
+        types::{HostName, Jobs, RelPath, SourceName},
     },
     infra::sys,
 };
@@ -68,6 +68,8 @@ pub struct ConfigFile {
     pub smb: Option<SmbFile>,
     /// Name of this Mac in the repository. Defaults to the machine's host name.
     pub host: Option<String>,
+    /// How many files `backup` copies at the same time, from 1 to 16 (default: 4).
+    pub jobs: Option<u32>,
     /// Patterns excluded from every source.
     #[serde(default)]
     pub exclude: Vec<String>,
@@ -204,6 +206,7 @@ impl Source {
 pub struct Config {
     pub location: Location,
     pub host: HostName,
+    pub jobs: Jobs,
     pub sources: Vec<Source>,
     pub large: LargeFiles,
     pub keep_days: Option<u32>,
@@ -280,6 +283,8 @@ impl Config {
             None => HostName::from_machine(&sys::host_name()?)?,
         };
 
+        let jobs = file.jobs.map(Jobs::new).transpose()?.unwrap_or_default();
+
         ensure!(!file.folders.is_empty() || !file.sources.is_empty(), "add `folders` or at least one [[source]]");
         let plain = file
             .folders
@@ -327,7 +332,7 @@ impl Config {
             large.by_extension.insert(extension.trim_start_matches('.').to_lowercase(), size::parse(limit)?);
         }
 
-        Ok(Self { location, host, sources, large, keep_days: file.retention.keep_days, warning: None })
+        Ok(Self { location, host, jobs, sources, large, keep_days: file.retention.keep_days, warning: None })
     }
 }
 
@@ -394,6 +399,21 @@ mod tests {
         [large_files.by_extension]
         MOV = "50MB"
     "#;
+
+    #[test]
+    fn jobs_is_4_unless_set_from_1_to_16() {
+        let jobs = |line: &str| {
+            load(&format!("repo = '/Volumes/backup/repo'\nfolders = ['~/Documents']\n{line}")).map(|c| c.jobs.get())
+        };
+        assert_eq!(jobs("").unwrap(), 4);
+        assert_eq!(jobs("jobs = 1").unwrap(), 1);
+        assert_eq!(jobs("jobs = 16").unwrap(), 16);
+        for wrong in ["jobs = 0", "jobs = 17"] {
+            let error = format!("{:#}", jobs(wrong).unwrap_err());
+            assert!(error.contains("`jobs` must be from 1 to 16"), "{error}");
+        }
+        assert!(jobs("jobs = -1").is_err());
+    }
 
     #[test]
     fn resolves_the_smb_form_and_warns_about_permissions() {

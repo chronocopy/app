@@ -48,6 +48,8 @@ A backup run works in five steps:
 4. Copy new content into `objects/` (or `current/` for large files), skipping any object that already exists.
 5. Write the new snapshot manifest, then replace the inventory. A run that fails before step 5 leaves no snapshot, so the previous state stays valid.
 
+**Several files at once.** Step 4 stores up to `jobs` files at the same time: a top-level key of the config, from 1 to 16, default 4, with no command-line flag. Anything outside that range is a config error. It applies to `backup` only; `restore` and `check` work on one file at a time. Each file of a copy waits for several answers from the share, so overlapping those waits shortens a run with many small files. The report, the warnings, the manifest and the safety rules are the same as for one at a time, and two files with the same content are still uploaded once, although which of the two is shown as already stored can differ between runs. After an error that ends the run, or a first Ctrl-C, no new file is started, the running ones finish and no snapshot is written. `config check` shows the value.
+
 ## Inventory, objects, snapshots and large files
 
 The remote inventory is what makes runs fast: one read gives the full last-known state, so the NAS is never scanned.
@@ -92,6 +94,7 @@ One TOML file at `~/.config/chronocopy/config.toml` (override with `--config`). 
 ```toml
 repo = "/Volumes/backup/chronocopy"
 # host = "csaba-mbp"            # defaults to the machine's host name
+# jobs = 4                      # files `backup` copies at once, 1 to 16
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 
@@ -175,7 +178,7 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 **Rules:**
 
 - **Ownership.** Before mounting, chronocopy lists current mounts (`getfsstat`). If the same `//user@host/share` is already mounted, by Finder or by hand, it uses that mount and never unmounts it. It only unmounts a mount at its own mount point, and only when no other run is using the share (see below).
-- **Clean disconnect.** Unmount runs from a guard that fires on success, on error and on Ctrl-C. The first Ctrl-C stops after the current file, writes no snapshot, releases the lock and unmounts; a second Ctrl-C exits at once. Unmount uses `unmount(2)` and, if the share is busy, retries for 10 seconds, then reports the mount point instead of forcing it.
+- **Clean disconnect.** Unmount runs from a guard that fires on success, on error and on Ctrl-C. The first Ctrl-C stops after the files being copied, writes no snapshot, releases the lock and unmounts; a second Ctrl-C exits at once. Unmount uses `unmount(2)` and, if the share is busy, retries for 10 seconds, then reports the mount point instead of forcing it.
 - **Concurrent runs.** Runs on one machine share the mount at chronocopy’s own mount point: whichever finishes last unmounts it, whether or not it was the one that mounted it. Each run holds a shared `flock` on `~/.chronocopy/run/<share>.lock` while it is connected, `--no-mount` runs included, and unmounts only after turning it into an exclusive one, which a new run waits for before it looks at the mounts. The kernel drops the lock when a process dies. A `--no-mount` run never unmounts, so if it finishes last the share stays mounted until a later run releases it.
 - **Leftover mounts.** If a crash left chronocopy’s own mount point mounted, the next run reuses it and unmounts it at the end, unless another run is still using it.
 - **Timeouts and retry.** Connecting gives up after `connect_timeout` and retries `retries` times with growing pauses (2 s, 5 s, 10 s). The soft mount makes file operations fail instead of hanging when the NAS drops off; a failed copy is retried once, then the run stops cleanly without writing a snapshot.
@@ -243,7 +246,7 @@ Further flags: `restore --overwrite` replaces files that already exist under `--
 - It makes one connect attempt. An existing mount is used and stays mounted; `ps` unmounts only a share that it had to connect to itself, and only if no other run is using it.
 - A missing config or an unreachable NAS does not stop the local list: the locks are reported as not checked, with a warning and exit code 2.
 
-**Progress.** `backup`, `restore` and `check` show progress unless you pass `--no-progress`, and `--json` and `--dry-run` also turn it off. It writes to stderr: one line per finished file with the total percentage (and whether it was already stored or skipped), and, when stderr is a terminal, a live line below with files, bytes, speed and the current file’s own percentage. The percentage goes by bytes, or by files for `check --quick`. Reports on stdout are the same with and without it.
+**Progress.** `backup`, `restore` and `check` show progress unless you pass `--no-progress`, and `--json` and `--dry-run` also turn it off. It writes to stderr: one line per finished file with the total percentage (and whether it was already stored or skipped), and, when stderr is a terminal, a live line below with files, bytes, speed and the current file’s own percentage. While several files are being copied, it shows the one that has been running longest and how many more there are. The percentage goes by bytes, or by files for `check --quick`. Reports on stdout are the same with and without it.
 
 **Snapshot ids and dates.** Any number of snapshots per day is fine. Each snapshot’s id is its UTC start time to the second, e.g. `2026-12-20T14-30-00Z` (dashes instead of colons, which SMB file names do not allow), so ids are unique, sort by time and need no counter. In the rare case two runs would start in the same second, the second run waits for the next second. `snapshots` shows every snapshot with its local time, and also a short index (`~0` newest, `~1` the one before, and so on).
 
@@ -423,7 +426,7 @@ A static Astro site (TypeScript) at chronocopy.app, living in a `site/` folder o
 
 1. Stage 1: config, `repo init`, `backup`, `diff`, `status`, `check`, `cleanup`, `snapshots`, `ls`, versions, purge, `restore`, --json output, llms.txt and llms-full.txt, CI and releases. The agent skill and the chronocopy.app website can follow in stage 2.
 2. Stage 2: a Homebrew tap, signing and notarization.
-3. Later ideas: parallel copying, notifications, a `mount` helper for SMB, thinned retention (keep one per week or month beyond N days).
+3. Later ideas: notifications, a `mount` helper for SMB, thinned retention (keep one per week or month beyond N days).
 
 ## Implementation notes
 

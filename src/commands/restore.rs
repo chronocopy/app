@@ -183,7 +183,7 @@ fn restore_file(
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let number = COUNTER.fetch_add(1, Ordering::Relaxed);
     let temporary = path.with_file_name(format!(".chronocopy-{}-{number}.tmp", std::process::id()));
-    let copying = |count| session.progress.bytes(Stage::Copying, count);
+    let copying = |count| session.progress.bytes(0, Stage::Copying, count);
     let mut newer = false;
     let result = copy_atomic(&stored, &temporary, &path, entry.mtime, entry.mode, &copying, |copied| {
         newer = copied.hash != entry.hash;
@@ -255,12 +255,12 @@ pub fn run(session: &Session, options: &Options) -> Result<RestoreReport> {
     for entry in files {
         session.interrupt.check()?;
         if !options.dry_run {
-            session.progress.emit(Event::File { name: &entry.key.to_string(), size: entry.size });
+            session.progress.emit(Event::File { id: 0, name: &entry.key.to_string(), size: entry.size });
         }
         let outcome = restore_file(session, options, &entry, &to, &protected)?;
         if !options.dry_run {
             let done = if outcome.restored { Outcome::Done } else { Outcome::Skipped };
-            session.progress.emit(Event::FileDone(done));
+            session.progress.emit(Event::FileDone(0, done));
         }
         warnings.extend(outcome.warning);
         if outcome.restored {

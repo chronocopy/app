@@ -88,7 +88,7 @@ fn an_interrupted_backup_leaves_no_snapshot_and_no_lock() {
     let interrupt = session.interrupt.clone();
     // Ctrl-C after the first file is done.
     session.progress = Progress::new(move |event| {
-        if matches!(event, Event::FileDone(_)) {
+        if matches!(event, Event::FileDone(..)) {
             interrupt.raise();
         }
     });

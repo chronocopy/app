@@ -77,7 +77,7 @@ enum State {
 fn inspect(session: &Session, file: &StoredFile, expected: Expected, quick: bool) -> State {
     let path = session.repo.path_of(file);
     let Ok(metadata) = fs::metadata(&path) else { return State::Missing };
-    let read = |count| session.progress.bytes(Stage::Checking, count);
+    let read = |count| session.progress.bytes(0, Stage::Checking, count);
     let intact =
         metadata.len() == expected.size && (quick || hash_file(&path, read).is_ok_and(|hash| hash == expected.hash));
     if intact {
@@ -178,14 +178,17 @@ pub fn run(session: &Session, quick: bool) -> Result<CheckReport> {
         session.interrupt.check()?;
         report.checked.add(expected.size);
         let name = first_user.get(file).map_or("", String::as_str);
-        session.progress.emit(Event::File { name, size: expected.size });
+        session.progress.emit(Event::File { id: 0, name, size: expected.size });
         let state = inspect(session, file, expected, quick);
-        session.progress.emit(Event::FileDone(match state {
-            State::Good => Outcome::Done,
-            State::Missing => Outcome::Missing,
-            State::Damaged => Outcome::Damaged,
-            State::Newer => Outcome::Newer,
-        }));
+        session.progress.emit(Event::FileDone(
+            0,
+            match state {
+                State::Good => Outcome::Done,
+                State::Missing => Outcome::Missing,
+                State::Damaged => Outcome::Damaged,
+                State::Newer => Outcome::Newer,
+            },
+        ));
         let problem = || {
             let path = repo.path_of(file);
             Problem { stored: path.strip_prefix(repo.root()).unwrap_or(&path).display().to_string(), used_by: vec![] }
