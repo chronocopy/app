@@ -5,6 +5,8 @@ on:
   # Advisories appear without any change here, so the audit also runs once a week.
   schedule:
     - cron: '17 5 * * 1'
+  # Fills the caches on main by hand; pull requests can only read caches saved there.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,6 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: test
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       # Named on their own so that a failure says what broke: killed backups and the restore round trip.
@@ -33,6 +38,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # Only reads what the Ubuntu test job saves.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: test
+          save-if: false
       # The cifs kernel module can live in the extra modules; modprobe fails the job if it is still missing.
       - run: sudo apt-get update && sudo apt-get install -y cifs-utils && (sudo apt-get install -y "linux-modules-extra-$(uname -r)" || true)
       - run: sudo modprobe cifs
@@ -42,5 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Keeps the cargo-audit binary, so it is not compiled every time.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo install cargo-audit --locked
       - run: cargo audit
