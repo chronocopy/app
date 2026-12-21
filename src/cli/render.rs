@@ -456,6 +456,7 @@ impl Text for ConfigReport {
         let mut out = String::new();
         line!(out, "repository  {}", self.repository);
         line!(out, "host        {}", self.host);
+        line!(out, "jobs        {}", self.jobs);
         for source in &self.sources {
             line!(out, "source      {}  {}", source.name, source.path);
             if !source.include.is_empty() {

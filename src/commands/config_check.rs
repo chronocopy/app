@@ -30,6 +30,8 @@ pub struct ConfigReport {
     /// A path, or the SMB address without the password.
     pub repository: String,
     pub host: String,
+    /// How many files `backup` copies at the same time.
+    pub jobs: u32,
     pub sources: Vec<SourceSummary>,
     pub default_limit: u64,
     pub limits_by_extension: BTreeMap<String, u64>,
@@ -65,6 +67,7 @@ pub fn run(
     Ok(ConfigReport {
         repository,
         host: config.host.to_string(),
+        jobs: config.jobs.get(),
         sources: config
             .sources
             .iter()

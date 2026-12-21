@@ -268,9 +268,10 @@ fn without_repository(command: &Command, path: &Path, no_mount: bool, json: bool
 fn with_repository(command: Command, context: Context, path: &Path, json: bool) -> Result<Exit> {
     let now = Utc::now();
     Ok(match command {
-        Command::Backup { dry_run, options, break_lock, no_progress, .. } => {
+        Command::Backup { dry_run, options, break_lock, no_progress, timestamp } => {
             let options = backup_options(&options, dry_run, break_lock, now);
-            let context = context.showing_progress(!(no_progress || dry_run || json));
+            // `--timestamp` marks a run for a log file, which should not get a line per file.
+            let context = context.showing_progress(!(no_progress || timestamp || dry_run || json));
             emit(&context.with_session(|s| backup::run(s, options))?, json)
         }
         Command::Diff(options) => {

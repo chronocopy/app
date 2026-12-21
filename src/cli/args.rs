@@ -60,7 +60,7 @@ pub enum Command {
         break_lock: bool,
         #[arg(long, help = NO_PROGRESS)]
         no_progress: bool,
-        /// Print the start time on stderr first, for log files
+        /// Print the start time on stderr first and show no progress, for log files
         #[arg(long)]
         timestamp: bool,
     },

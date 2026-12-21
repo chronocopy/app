@@ -1,6 +1,7 @@
 //! Progress, unless `--no-progress`: one line on stderr per finished file and, on a terminal, a live line below it.
 
 use std::{
+    collections::BTreeMap,
     io::{self, IsTerminal, Write},
     time::{Duration, Instant},
 };
@@ -62,7 +63,8 @@ struct View {
     bytes_done: u64,
     /// Bytes actually copied or checked, for the speed.
     moved: u64,
-    current: Option<Current>,
+    /// The files being worked on, by id. The first one has been running the longest.
+    running: BTreeMap<usize, Current>,
 }
 
 impl View {
@@ -71,13 +73,13 @@ impl View {
         match event {
             Event::Phase(text) => return Some(text.into()),
             Event::Start { files, bytes } => *self = Self { started: true, files, bytes, ..Self::default() },
-            Event::File { name, size } => {
+            Event::File { id, name, size } => {
                 // A file name must not be able to move the cursor or break the line.
                 let name = safe(name).into_owned();
-                self.current = Some(Current { name, size, stage: None, count: 0 });
+                self.running.insert(id, Current { name, size, stage: None, count: 0 });
             }
-            Event::Bytes(stage, count) => {
-                if let Some(current) = &mut self.current {
+            Event::Bytes(id, stage, count) => {
+                if let Some(current) = self.running.get_mut(&id) {
                     if current.stage != Some(stage) {
                         (current.stage, current.count) = (Some(stage), 0);
                     }
@@ -87,8 +89,8 @@ impl View {
                     }
                 }
             }
-            Event::FileDone(outcome) => {
-                let current = self.current.take()?;
+            Event::FileDone(id, outcome) => {
+                let current = self.running.remove(&id)?;
                 self.files_done += 1;
                 self.bytes_done += current.size;
                 let size = size::format(current.size);
@@ -99,10 +101,10 @@ impl View {
         None
     }
 
-    /// Bytes of the finished files and of the current one. A retried copy cannot exceed its file.
+    /// Bytes of the finished files and of the running ones. A retried copy cannot exceed its file.
     fn bytes_so_far(&self) -> u64 {
-        let current = self.current.as_ref().filter(|current| current.stage != Some(Stage::Reading));
-        self.bytes_done + current.map_or(0, |current| current.count.min(current.size))
+        let running = self.running.values().filter(|current| current.stage != Some(Stage::Reading));
+        self.bytes_done + running.map(|current| current.count.min(current.size)).sum::<u64>()
     }
 
     fn percent(&self) -> u64 {
@@ -123,7 +125,7 @@ impl View {
                 line += &format!("  {}/s", size::format(speed));
             }
         }
-        if let Some(current) = &self.current {
+        if let Some((_, current)) = self.running.first_key_value() {
             let stage = current.stage.filter(|_| current.size > 0).map(|stage| {
                 let label = match stage {
                     Stage::Reading => "reading",
@@ -132,7 +134,10 @@ impl View {
                 };
                 format!("  {label} {}%", current.count.min(current.size) * 100 / current.size)
             });
-            let stage = stage.unwrap_or_default();
+            let mut stage = stage.unwrap_or_default();
+            if self.running.len() > 1 {
+                stage += &format!("  +{} more", self.running.len() - 1);
+            }
             let room = width.saturating_sub(line.chars().count() + stage.len() + 3);
             line += &format!("  {}{stage}", shorten(&current.name, room));
         }
@@ -177,26 +182,45 @@ mod tests {
     #[test]
     fn percentage_goes_by_bytes_and_reading_does_not_count() {
         let mut view = view(2, 4000);
-        view.apply(Event::File { name: "docs/a", size: 3000 });
-        view.apply(Event::Bytes(Stage::Reading, 3000));
+        view.apply(Event::File { id: 0, name: "docs/a", size: 3000 });
+        view.apply(Event::Bytes(0, Stage::Reading, 3000));
         assert_eq!(view.percent(), 0);
-        view.apply(Event::Bytes(Stage::Copying, 1000));
+        view.apply(Event::Bytes(0, Stage::Copying, 1000));
         assert_eq!(view.percent(), 25);
         let status = view.status(Duration::from_secs(2), 100).unwrap();
         assert_eq!(status, "  25%  0/2 files  1.0 KB/4.0 KB  500 B/s  docs/a  copying 33%");
-        let line = view.apply(Event::FileDone(Outcome::Done)).unwrap();
+        let line = view.apply(Event::FileDone(0, Outcome::Done)).unwrap();
         assert_eq!(line, "[ 75%]    3.0 KB  docs/a");
-        view.apply(Event::File { name: "docs/b", size: 1000 });
-        let line = view.apply(Event::FileDone(Outcome::AlreadyStored)).unwrap();
+        view.apply(Event::File { id: 0, name: "docs/b", size: 1000 });
+        let line = view.apply(Event::FileDone(0, Outcome::AlreadyStored)).unwrap();
         assert_eq!(line, "[100%]    1.0 KB  docs/b  (already stored)");
+    }
+
+    #[test]
+    fn files_copied_at_once_add_up_and_the_oldest_is_shown() {
+        let mut view = view(3, 6000);
+        view.apply(Event::File { id: 0, name: "docs/a", size: 1000 });
+        view.apply(Event::File { id: 1, name: "docs/b", size: 2000 });
+        view.apply(Event::File { id: 2, name: "docs/c", size: 3000 });
+        view.apply(Event::Bytes(1, Stage::Copying, 2000));
+        view.apply(Event::Bytes(0, Stage::Copying, 500));
+        view.apply(Event::Bytes(2, Stage::Reading, 3000));
+        assert_eq!(view.percent(), 41);
+        let status = view.status(Duration::from_secs(1), 100).unwrap();
+        assert_eq!(status, "  41%  0/3 files  2.5 KB/6.0 KB  2.5 KB/s  docs/a  copying 50%  +2 more");
+        let line = view.apply(Event::FileDone(1, Outcome::Done)).unwrap();
+        assert_eq!(line, "[ 41%]    2.0 KB  docs/b");
+        view.apply(Event::FileDone(0, Outcome::Done));
+        let status = view.status(Duration::from_secs(1), 100).unwrap();
+        assert!(status.ends_with("docs/c  reading 100%"), "{status}");
     }
 
     #[test]
     fn a_retried_copy_never_passes_the_total() {
         let mut view = view(1, 100);
-        view.apply(Event::File { name: "a", size: 100 });
-        view.apply(Event::Bytes(Stage::Copying, 80));
-        view.apply(Event::Bytes(Stage::Copying, 100));
+        view.apply(Event::File { id: 0, name: "a", size: 100 });
+        view.apply(Event::Bytes(0, Stage::Copying, 80));
+        view.apply(Event::Bytes(0, Stage::Copying, 100));
         assert_eq!(view.percent(), 100);
     }
 
@@ -204,11 +228,11 @@ mod tests {
     fn without_bytes_it_goes_by_files() {
         let mut empty = view(0, 0);
         assert_eq!(empty.percent(), 100);
-        assert!(empty.apply(Event::FileDone(Outcome::Done)).is_none());
+        assert!(empty.apply(Event::FileDone(0, Outcome::Done)).is_none());
 
         let mut quick = view(4, 0);
-        quick.apply(Event::File { name: "a", size: 10 });
-        quick.apply(Event::FileDone(Outcome::Missing));
+        quick.apply(Event::File { id: 0, name: "a", size: 10 });
+        quick.apply(Event::FileDone(0, Outcome::Missing));
         assert_eq!(quick.percent(), 25);
         assert_eq!(quick.status(Duration::from_secs(5), 80).unwrap(), "  25%  1/4 files");
     }
@@ -220,7 +244,7 @@ mod tests {
         assert_eq!(shorten("anything", 0), "");
 
         let mut view = view(1, 10);
-        view.apply(Event::File { name: "a\n\x1b[2Jb/very/long/path/that/goes/on/and/on/file.txt", size: 10 });
+        view.apply(Event::File { id: 0, name: "a\n\x1b[2Jb/very/long/path/that/goes/on/and/on/file.txt", size: 10 });
         let status = view.status(Duration::ZERO, 50).unwrap();
         assert!(status.chars().count() < 50 && status.ends_with("file.txt"), "{status:?}");
         assert!(!status.contains(['\n', '\x1b']));

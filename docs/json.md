@@ -1485,6 +1485,12 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "host": {
       "type": "string"
     },
+    "jobs": {
+      "description": "How many files `backup` copies at the same time.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
     "keep_days": {
       "type": [
         "integer",
@@ -1521,6 +1527,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
   "required": [
     "repository",
     "host",
+    "jobs",
     "sources",
     "default_limit",
     "limits_by_extension",

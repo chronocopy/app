@@ -23,6 +23,7 @@ pub enum Outcome {
     Newer,
 }
 
+/// `id` tells apart the files that are worked on at the same time; a command that does one at a time uses 0.
 #[derive(Debug, Clone, Copy)]
 pub enum Event<'a> {
     Phase(&'static str),
@@ -32,12 +33,13 @@ pub enum Event<'a> {
         bytes: u64,
     },
     File {
+        id: usize,
         name: &'a str,
         size: u64,
     },
-    /// So many more bytes of the current file.
-    Bytes(Stage, u64),
-    FileDone(Outcome),
+    /// So many more bytes of a file.
+    Bytes(usize, Stage, u64),
+    FileDone(usize, Outcome),
     End,
 }
 
@@ -58,8 +60,8 @@ impl Progress {
         }
     }
 
-    pub fn bytes(&self, stage: Stage, count: u64) {
-        self.emit(Event::Bytes(stage, count));
+    pub fn bytes(&self, id: usize, stage: Stage, count: u64) {
+        self.emit(Event::Bytes(id, stage, count));
     }
 }
 

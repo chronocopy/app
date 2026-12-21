@@ -171,10 +171,13 @@ const timeline = steps => {
   return { rows, end: t + 6 }
 }
 
+// every demo is as wide as the longest row of all of them needs, so that they line up in the README
+const COLS = Math.max(...demos.flatMap(d => timeline(d.steps).rows).map(r => (r.kind === 'type' ? PROMPT.length : 0) + r.text.length))
+const W = Math.ceil((COLS + 2) * CW + PAD * 2)
+
 const render = ({ title, desc, steps }) => {
   const { rows, end } = timeline(steps)
-  const cols = Math.max(...rows.map(r => (r.kind === 'type' ? PROMPT.length : 0) + r.text.length))
-  const W = Math.ceil((cols + 2) * CW + PAD * 2), H = BAR + PAD * 2 + rows.length * LH - 4
+  const H = BAR + PAD * 2 + rows.length * LH - 4
   const css = [], body = []
   const key = (name, at, on = 1) => (css.push(`@keyframes ${name}{0%{opacity:${1 - on}}${pct(at, end)}%{opacity:${on}}}`), `style="animation-name:${name}"`)
   const x0 = PAD, textX = x0 + PROMPT.length * CW

@@ -9,6 +9,7 @@ chronocopy looks for its config file at `~/.config/chronocopy/config.toml` unles
 # and use the [smb] section below instead.
 repo = "/Volumes/backup/chronocopy"
 # host = "my-mac"   # set this: the machine's own host name can change with the network
+# jobs = 4        # files `backup` copies at once, 1 to 16
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 
@@ -79,6 +80,15 @@ keep_days = 90            # default for `cleanup`
         "string",
         "null"
       ]
+    },
+    "jobs": {
+      "description": "How many files `backup` copies at the same time, from 1 to 16 (default: 4).",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
     },
     "large_files": {
       "$ref": "#/$defs/LargeFilesFile"
