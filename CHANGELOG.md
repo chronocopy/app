@@ -33,6 +33,9 @@ All notable changes to chronocopy are listed here. The format follows
 
 ### Fixed
 
+- A copy that failed on a full share left its temporary file in `tmp/`: the file was deleted while it
+  was still open, which such a share refuses. It is now closed first. `cleanup` still removes any that
+  a killed run leaves.
 - A backup to a share that ran full, hit its quota or failed while flushing could report success and
   record a truncated file in the snapshot: the flush that reported the error was repeated, and the repeat
   said all was well. The error now stops the run, with no snapshot, as for any other failed write. Found

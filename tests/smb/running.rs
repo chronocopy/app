@@ -68,17 +68,23 @@ impl Running {
     }
 
     /// Waits for the run to end. One that is still going after the deadline is killed and fails the test.
-    pub fn finish(mut self) -> Run {
+    pub fn finish(self) -> Run {
+        self.finish_within(DEADLINE)
+    }
+
+    /// For a run that has to get through a server that has stopped answering, where every file operation
+    /// takes about 20 s to fail, so a run needs minutes to give up.
+    pub fn finish_within(mut self, deadline: Duration) -> Run {
         let started = Instant::now();
         let status = loop {
             if let Some(status) = self.child.try_wait().unwrap() {
                 break status;
             }
-            if started.elapsed() > DEADLINE {
+            if started.elapsed() > deadline {
                 let _ = self.child.kill();
                 let _ = self.child.wait();
                 self.lines.try_iter().for_each(|line| self.err += &format!("{line}\n"));
-                panic!("the run was still going after {}s\nstderr:\n{}", DEADLINE.as_secs(), self.err);
+                panic!("the run was still going after {}s\nstderr:\n{}", deadline.as_secs(), self.err);
             }
             thread::sleep(Duration::from_millis(50));
         };

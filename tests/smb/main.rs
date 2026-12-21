@@ -16,6 +16,7 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use running::Running;
@@ -172,14 +173,14 @@ fn names_that_differ_only_in_case_do_not_overwrite_each_other() {
 
 /// A backup whose server goes away in the middle: it stops with an error and no snapshot, nothing
 /// half-written is under a real name, and once the server is back the next run finishes the job.
-fn the_connection_drops(drop_it: impl FnOnce(&Samba), bring_back: impl FnOnce(&Samba)) {
+fn the_connection_drops(drop_it: impl FnOnce(&Samba), bring_back: impl FnOnce(&Samba), patience: Duration) {
     let mut world = World::new(Storage::Disk);
     many_files(&world.env);
 
     let mut running = Running::spawn(&world.env, &["--json", "backup", "--progress"]);
     running.after_files(2);
     drop_it(&world.samba);
-    let failed = running.finish();
+    let failed = running.finish_within(patience);
     assert_eq!(failed.code, 1, "{}{}", failed.out, failed.err);
     assert_eq!(code(&failed), "repository", "{}{}", failed.out, failed.err);
 
@@ -207,13 +208,14 @@ fn the_connection_drops(drop_it: impl FnOnce(&Samba), bring_back: impl FnOnce(&S
 #[test]
 #[ignore = "needs Docker, passwordless sudo and cifs-utils: run with --ignored"]
 fn a_server_that_goes_away_mid_backup_leaves_no_snapshot() {
-    the_connection_drops(Samba::kill, Samba::restart);
+    the_connection_drops(Samba::kill, Samba::restart, Duration::from_secs(120));
 }
 
 #[test]
 #[ignore = "needs Docker, passwordless sudo and cifs-utils: run with --ignored"]
 fn a_server_that_stops_answering_mid_backup_leaves_no_snapshot() {
-    the_connection_drops(Samba::pause, Samba::unpause);
+    // Each file operation on a server that does not answer takes about 20 s to fail, and a run does several.
+    the_connection_drops(Samba::pause, Samba::unpause, Duration::from_secs(900));
 }
 
 #[test]

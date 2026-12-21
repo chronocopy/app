@@ -7,6 +7,7 @@ use std::{
     fs,
     io::Write,
     net::TcpListener,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{self, Command, Stdio},
     sync::atomic::{AtomicU32, Ordering},
@@ -73,7 +74,11 @@ impl Samba {
         // Built before anything is started, so `Drop` cleans up whatever got as far as existing.
         let limited = matches!(storage, Storage::Limited(_));
         let samba = Self { name, port, folder, data, limited, copies: AtomicU32::new(0) };
-        let (uid, gid) = (id("-u"), id("-g"));
+        // The image refuses root. A root test run, as in a container on a Mac, gets a plain user for Samba, and
+        // the shared folder is open to everyone so that this user can write to it.
+        let plain = |id: String| if id == "0" { "1000".to_string() } else { id };
+        let (uid, gid) = (plain(id("-u")), plain(id("-g")));
+        fs::set_permissions(&samba.data, fs::Permissions::from_mode(0o777)).unwrap();
 
         let share = match storage {
             Storage::Disk => format!("{}:/shared", samba.data.display()),

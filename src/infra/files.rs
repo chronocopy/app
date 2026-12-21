@@ -140,6 +140,11 @@ impl Temporary {
 impl Drop for Temporary {
     fn drop(&mut self) {
         if let Some(path) = &self.path {
+            // Closed before it is deleted: a share that has just refused the data refuses to delete a file
+            // that is still open, and the file would stay behind.
+            if let Ok(closed) = File::open("/dev/null") {
+                drop(std::mem::replace(&mut self.file, closed));
+            }
             let _ = fs::remove_file(path);
         }
     }
