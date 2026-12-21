@@ -141,7 +141,7 @@ impl Samba {
         let dir = self.folder.path().join(format!("mnt-{name}"));
         fs::create_dir_all(&dir).unwrap();
         let options = format!(
-            "port={},username={USER},password={PASSWORD},vers=3.0,uid={},gid={},file_mode=0644,dir_mode=0755,soft,echo_interval=5",
+            "port={},username={USER},password={PASSWORD},vers=3.0,uid={},gid={},file_mode=0644,dir_mode=0755,soft,echo_interval=1",
             self.port,
             id("-u"),
             id("-g")
