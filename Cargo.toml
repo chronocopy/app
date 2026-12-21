@@ -2,6 +2,7 @@
 name = "chronocopy"
 version = "0.0.4"
 edition = "2024"
+rust-version = "1.89"
 license = "MIT"
 description = "Back up folders to a NAS share with dated snapshots, and restore any file as it was"
 repository = "https://github.com/chronocopy/app"
@@ -39,7 +40,4 @@ strip = true
 core-foundation = "0.10.1"
 
 [dev-dependencies]
-chrono = "0.4.46"
-serde_json = "1.0.157"
 tempfile = "3.27.0"
-walkdir = "3.1.1"

@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -26,7 +26,11 @@ use crate::{
         refs::StoredFile,
         types::{ContentHash, RelPath, SnapshotId, SourceName, Store},
     },
-    infra::repo::{Copied, CopyError, Repo, hash_file, mtime_nanos},
+    infra::{
+        config::Source,
+        files::{Copied, CopyError, hash_file, mtime_nanos},
+        repo::Repo,
+    },
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -179,7 +183,7 @@ pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
     });
     for transfer in plan.transfers {
         session.interrupt.check()?;
-        let source = source_path(session, &transfer);
+        let source = source_path(session, &transfer)?;
         session.progress.emit(Event::File { name: &transfer.key.to_string(), size: transfer.scanned.size });
         let stored = store(repo, session, &source, &transfer);
         session.progress.emit(Event::FileDone(match &stored {
@@ -245,9 +249,10 @@ fn write(repo: &Repo, mut manifest: Manifest) -> Result<SnapshotId> {
     Ok(manifest.id)
 }
 
-fn source_path(session: &Session, transfer: &Transfer) -> PathBuf {
-    let source = session.config.sources.iter().find(|source| source.name == transfer.key.source);
-    source.map(|source| source.path.join(transfer.key.path.as_str())).unwrap_or_default()
+fn source_path(session: &Session, transfer: &Transfer) -> Result<PathBuf> {
+    let source = Source::find(&session.config.sources, &transfer.key.source)
+        .with_context(|| format!("source {} is not in the config", transfer.key.source))?;
+    Ok(source.path.join(transfer.key.path.as_str()))
 }
 
 enum Failed {

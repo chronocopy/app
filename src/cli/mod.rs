@@ -1,23 +1,25 @@
 //! The only code that prints or prompts: parse, run a command, show the result, pick the exit code.
 
 mod args;
+mod confirm;
 pub mod docs;
 mod progress;
 mod render;
 
 use std::{
     ffi::OsString,
-    io::{self, IsTerminal, Write},
+    io::{self, Write},
+    path::Path,
     process::ExitCode,
 };
 
 use anyhow::{Result, bail};
-use chrono::{Local, Utc};
+use chrono::{DateTime, Local, Utc};
 use clap::{CommandFactory, Parser};
 use serde::Serialize;
 
 use self::{
-    args::{Cli, Command, ConfigCommand, ScheduleCommand},
+    args::{BackupArgs, Cli, Command, ConfigCommand, RepoCommand, ScheduleCommand},
     render::Text,
 };
 use crate::{
@@ -87,7 +89,7 @@ fn show_error(error: &anyhow::Error, json: bool) -> ExitCode {
     if json {
         print_json(&ErrorDocument::from(&failure));
     } else {
-        eprintln!("error: {failure}");
+        eprintln!("error: {}", render::safe(&failure.to_string()));
     }
     ExitCode::from(if failure.code == Code::ConfirmationRequired { 4 } else { 1 })
 }
@@ -117,7 +119,7 @@ fn emit(report: &impl Text, json: bool) -> u8 {
     } else {
         print(&report.text());
     }
-    report.warnings().iter().for_each(|warning| eprintln!("warning: {warning}"));
+    report.warnings().iter().for_each(|warning| warn_line(warning));
     report.exit_code()
 }
 
@@ -147,34 +149,12 @@ impl Context {
 }
 
 fn warn(warning: Option<String>) {
-    warning.iter().for_each(|warning| eprintln!("warning: {warning}"));
+    warning.iter().for_each(|warning| warn_line(warning));
 }
 
-fn needs_terminal(command: &str) -> Failure {
-    Failure::new(
-        Code::ConfirmationRequired,
-        format!("{command} needs confirmation and there is no terminal to ask on"),
-        "Look at the list with --dry-run, then add --yes.",
-    )
-}
-
-/// Shows what `purge` is about to delete and asks for the word `purge`.
-fn confirm_purge(report: &purge::PurgeReport, yes: bool) -> Result<()> {
-    if yes {
-        return Ok(());
-    }
-    if !io::stdin().is_terminal() {
-        bail!(needs_terminal("purge"));
-    }
-    eprint!("{}", report.text());
-    report.warnings.iter().for_each(|warning| eprintln!("warning: {warning}"));
-    eprint!("Type `purge` to confirm, or press Enter to cancel: ");
-    let mut answer = String::new();
-    io::stdin().read_line(&mut answer)?;
-    if answer.trim() != "purge" {
-        bail!(Failure::new(Code::ConfirmationRequired, "purge cancelled, nothing was deleted", ""));
-    }
-    Ok(())
+/// One line on stderr. Warnings carry file names, so control characters are shown as `?`.
+fn warn_line(warning: &str) {
+    eprintln!("warning: {}", render::safe(warning));
 }
 
 fn help(all: bool, path: &[String]) -> Result<u8> {
@@ -193,6 +173,10 @@ fn help(all: bool, path: &[String]) -> Result<u8> {
     }
     print(&found.render_long_help().to_string());
     Ok(0)
+}
+
+fn backup_options(args: &BackupArgs, dry_run: bool, break_lock: bool, now: DateTime<Utc>) -> backup::Options {
+    backup::Options { dry_run, rehash: args.rehash, strict: args.strict, break_lock, now }
 }
 
 fn dispatch(cli: Cli) -> Result<u8> {
@@ -215,42 +199,43 @@ fn dispatch(cli: Cli) -> Result<u8> {
         Some(path) => path,
         None => default_path()?,
     };
-    // Runs before the config is loaded: there may be none yet.
-    if let Command::Config(ConfigCommand::Init) = command {
-        return Ok(emit(&config_init::run(&path)?, json));
-    }
-    if let Command::Schedule(ScheduleCommand::Uninstall) = command {
-        return Ok(emit(&schedule::uninstall()?, json));
-    }
-    if let Command::Schedule(ScheduleCommand::Status) = command {
-        return Ok(emit(&schedule::status()?, json));
-    }
-    // Lists what runs here even without a config, so it loads it itself.
-    if let Command::Ps = command {
-        let config = Config::load(&path).inspect(|config| warn(config.warning.clone()));
-        let interrupt = Interrupt::install()?;
-        return Ok(emit(&ps::run(config, no_mount, &interrupt, Utc::now())?, json));
+    if let Some(code) = without_repository(&command, &path, no_mount, json) {
+        return code;
     }
     let config = Config::load(&path)?;
     warn(config.warning.clone());
     let interrupt = Interrupt::install()?;
     let context = Context { config, no_mount, interrupt, progress: Progress::default() };
-    let now = Utc::now();
+    with_repository(command, context, &path, json)
+}
 
+/// The commands that run before a config is loaded, or without one: there may be none yet.
+fn without_repository(command: &Command, path: &Path, no_mount: bool, json: bool) -> Option<Result<u8>> {
+    Some(match command {
+        Command::Config(ConfigCommand::Init) => config_init::run(path).map(|report| emit(&report, json)),
+        Command::Schedule(ScheduleCommand::Uninstall) => schedule::uninstall().map(|report| emit(&report, json)),
+        Command::Schedule(ScheduleCommand::Status) => schedule::status().map(|report| emit(&report, json)),
+        // Lists what runs here even without a config, so it loads it itself.
+        Command::Ps => {
+            let config = Config::load(path).inspect(|config| warn(config.warning.clone()));
+            Interrupt::install()
+                .and_then(|interrupt| ps::run(config, no_mount, &interrupt, Utc::now()))
+                .map(|report| emit(&report, json))
+        }
+        _ => return None,
+    })
+}
+
+fn with_repository(command: Command, context: Context, path: &Path, json: bool) -> Result<u8> {
+    let now = Utc::now();
     Ok(match command {
         Command::Backup { dry_run, options, break_lock, progress, .. } => {
-            let options = backup::Options { dry_run, rehash: options.rehash, strict: options.strict, break_lock, now };
+            let options = backup_options(&options, dry_run, break_lock, now);
             let context = context.showing_progress(progress && !dry_run);
             emit(&context.with_session(|s| backup::run(s, options))?, json)
         }
         Command::Diff(options) => {
-            let options = backup::Options {
-                dry_run: true,
-                rehash: options.rehash,
-                strict: options.strict,
-                break_lock: false,
-                now,
-            };
+            let options = backup_options(&options, true, false, now);
             emit(&context.with_session(|s| backup::run(s, options))?, json)
         }
         Command::Status => emit(&context.with_session(|s| status::run(s, now))?, json),
@@ -258,21 +243,20 @@ fn dispatch(cli: Cli) -> Result<u8> {
             emit(&context.showing_progress(progress).with_session(|s| check::run(s, quick))?, json)
         }
         Command::Cleanup { keep_days, dry_run, yes, break_lock } => {
-            if !dry_run && !yes && !io::stdin().is_terminal() {
-                bail!(needs_terminal("cleanup"));
-            }
+            confirm::cleanup(dry_run, yes)?;
             let options = cleanup::Options { keep_days, dry_run, break_lock, now };
             emit(&context.with_session(|s| cleanup::run(s, options))?, json)
         }
         Command::Purge { patterns, exclude, dry_run, yes, break_lock } => {
             let options = purge::Options { selector: Selector::new(&patterns, &exclude)?, dry_run, break_lock };
-            let report = context.with_session(|s| purge::run(s, options, |preview| confirm_purge(preview, yes)))?;
+            let report = context.with_session(|s| purge::run(s, options, |preview| confirm::purge(preview, yes)))?;
             emit(&report, json)
         }
-        Command::List => emit(&context.with_session(history::list)?, json),
-        Command::Ls { date, version, deleted, files } => {
+        Command::Snapshots => emit(&context.with_session(history::list)?, json),
+        Command::Ls { state, files } => {
             let selector = Selector::new(&files.patterns, &files.exclude)?;
-            let options = history::LsOptions { date, version, deleted, selector };
+            let options =
+                history::LsOptions { date: state.date, version: state.version, deleted: state.deleted, selector };
             emit(&context.with_session(|s| history::ls(s, &options))?, json)
         }
         Command::Versions { all, since, patterns, exclude } => {
@@ -280,20 +264,21 @@ fn dispatch(cli: Cli) -> Result<u8> {
             let options = history::VersionsOptions { selector, all, since };
             emit(&context.with_session(|s| history::versions(s, &options))?, json)
         }
-        Command::Restore { date, version, deleted, to, overwrite, dry_run, progress, files } => {
+        Command::Restore { state, to, overwrite, dry_run, progress, files } => {
             let selector = Selector::new(&files.patterns, &files.exclude)?;
+            let (date, version, deleted) = (state.date, state.version, state.deleted);
             let options = restore::Options { date, version, deleted, to, selector, overwrite, dry_run };
             let context = context.showing_progress(progress && !dry_run);
             emit(&context.with_session(|s| restore::run(s, &options))?, json)
         }
-        Command::Init => {
+        Command::Repo(RepoCommand::Init) => {
             let link = Link::open(&context.config, context.no_mount, &context.interrupt)?;
             let report = init::run(&link, now);
             warn(link.close());
             emit(&report?, json)
         }
         Command::Schedule(ScheduleCommand::Install { every, dry_run }) => {
-            let options = schedule::Options { config: path, no_mount, every, dry_run };
+            let options = schedule::Options { config: path.to_path_buf(), no_mount: context.no_mount, every, dry_run };
             emit(&schedule::install(&options)?, json)
         }
         Command::Config(ConfigCommand::Check { connect }) => {

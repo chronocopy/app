@@ -176,7 +176,7 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 | `chronocopy check` | Integrity check: re-hashes stored files and reports missing or damaged ones. `--quick` only checks that each file exists with the right size |
 | `chronocopy cleanup [--keep-days N]` | Deletes snapshots that are no longer needed to restore any date in the last N days, and tombstones of files deleted more than N days ago, then removes stored files that nothing refers to any more. Without `--keep-days` it uses `retention.keep_days`; with neither it refuses to run. `--dry-run` lists what would go and the space freed |
 | `chronocopy purge <pattern...>` | Removes matching files from every snapshot and deletes their stored data, e.g. after dropping a source from the config. Always shows the list first and asks for confirmation (see below) |
-| `chronocopy list` | Lists snapshots for this host: id, time, file count, total size, new bytes |
+| `chronocopy snapshots` | Lists snapshots for this host: id, time, file count, total size, new bytes |
 | `chronocopy ls --date <date> [pattern...]` | Lists files as they were at a date, with the same patterns as `restore`. `--deleted` lists kept deleted files instead |
 | `chronocopy versions <pattern...>` | Shows when matching files changed: one row per version with snapshot date, change type, size, modification time and content hash (see below) |
 | `chronocopy restore (--date <date> \| --version ~N) --to <dir> [pattern...]` | Copies files as they were at a date into a local target folder. The target is required, and original local files are never overwritten. `--deleted` restores the last version of kept deleted files. `--dry-run` lists the files and total size first |
@@ -184,7 +184,7 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 | `chronocopy schedule uninstall` | Unloads and removes that agent; needs no config |
 | `chronocopy schedule status` | Shows whether the agent file exists and whether launchd has it loaded; needs no config |
 | `chronocopy ps` | Shows other chronocopy runs: the processes on this Mac and the locks in the repository (see below) |
-| `chronocopy init` | Creates the repository layout at `repo` and writes `repo.toml` |
+| `chronocopy repo init` | Creates the repository layout at `repo` and writes `repo.toml` |
 | `chronocopy config check` | Validates the config and prints the resolved sources and patterns |
 | `chronocopy config evaluate` | Lists every file the config selects, with its size, per source: the same scan `backup` and `diff` start from, without the NAS or any comparison |
 | `chronocopy config init` | Writes a starter config file to edit; never overwrites one |
@@ -216,7 +216,7 @@ Further flags: `restore --overwrite` replaces files that already exist under `--
 
 **Progress.** `backup`, `restore` and `check` take `--progress`. It writes to stderr: one line per finished file with the total percentage (and whether it was already stored or skipped), and, when stderr is a terminal, a live line below with files, bytes, speed and the current file’s own percentage. The percentage goes by bytes, or by files for `check --quick`. Reports on stdout, also with `--json`, are the same with and without it, and `--dry-run` shows no progress.
 
-**Snapshot ids and dates.** Any number of snapshots per day is fine. Each snapshot’s id is its UTC start time to the second, e.g. `2026-12-20T14-30-00Z` (dashes instead of colons, which SMB file names do not allow), so ids are unique, sort by time and need no counter. In the rare case two runs would start in the same second, the second run waits for the next second. `list` shows every snapshot with its local time, and also a short index (`~0` newest, `~1` the one before, and so on).
+**Snapshot ids and dates.** Any number of snapshots per day is fine. Each snapshot’s id is its UTC start time to the second, e.g. `2026-12-20T14-30-00Z` (dashes instead of colons, which SMB file names do not allow), so ids are unique, sort by time and need no counter. In the rare case two runs would start in the same second, the second run waits for the next second. `snapshots` shows every snapshot with its local time, and also a short index (`~0` newest, `~1` the one before, and so on).
 
 A `<date>` accepts:
 
@@ -228,7 +228,7 @@ A `<date>` accepts:
 | `latest` or `~0` | The newest snapshot |
 | `~1`, `~2`, ... | One, two, ... snapshots before the newest |
 
-A time without seconds covers its whole minute, so a time copied from `list` or `versions` finds that snapshot. If no snapshot is old enough, the command stops and names the oldest one.
+A time without seconds covers its whole minute, so a time copied from `snapshots` or `versions` finds that snapshot. If no snapshot is old enough, the command stops and names the oldest one.
 
 **Restore filters.** `restore` and `ls` select files with patterns of the form `<source>/<glob>`: the first segment is the source name, the rest is a glob on the path inside it. Several patterns can be given and a file matching any of them is selected; no pattern means everything.
 
@@ -297,7 +297,8 @@ Sizes come from the manifests: each stored file counts once, even when several s
 
 ## Safety
 
-- **Locking.** `backup` and `cleanup` take `locks/<host>.lock`, created atomically and holding host, pid and start time. `cleanup` also takes a repository-wide lock, because it deletes shared files. A stale lock left by a crashed run can be cleared with `--break-lock`. Each command creates its own lock first and only then looks for the other one, so two commands starting at once cannot both proceed. `purge` locks like `cleanup`.
+- **Locking.** `backup` and `cleanup` take `locks/<host>.lock`, created atomically and holding host, pid and start time. `cleanup` also takes a repository-wide lock, because it deletes shared files. A stale lock left by a crashed run can be cleared with `--break-lock`. `--break-lock` on `backup` also clears the repository-wide lock, so look at `chronocopy ps` first: it shows whether the owner of a lock is still running. Each command creates its own lock first and only then looks for the other one, so two commands starting at once cannot both proceed. `purge` locks like `cleanup`.
+- **Plain terminal output.** File names come from the sources and from the manifests of other hosts, so text output, warnings and errors show control characters (such as escape codes and line breaks) in a name as `?`. `--json` keeps the name as it is.
 - **Atomic writes.** Every object, current copy, manifest and inventory is written to `tmp/` and renamed into place, so a dropped network connection never leaves a half-written file under a real name.
 - **Verify on write.** Bytes are hashed while copying; the object is only renamed into place if the hash matches.
 - **Mount check.** Every command refuses to run if `repo.toml` is missing, so an unmounted share never gets a fresh backup written to the local disk under `/Volumes`.
@@ -316,7 +317,7 @@ chronocopy should be easy for an AI agent such as Claude to run safely: it can d
 - Both files are generated from the `clap` definitions and the config and output types by a test (`UPDATE_DOCS=1 cargo test` rewrites them), and CI fails if they are out of date, so the docs always match the binary. Writing into `site/` belongs to stage 2.
 - `chronocopy llm-guide` prints `llms-full.txt` for the installed version, so an agent on a machine without the repo still gets the right reference. `chronocopy help --all` prints every command’s help in one go.
 
-**Machine-readable output.** `--json` on `list`, `ls`, `versions`, `status`, `diff`, `check`, `backup`, `cleanup --dry-run`, `purge --dry-run`, `ps` and `schedule status` prints one JSON document on stdout; warnings and progress go to stderr. Each document starts with `"schema": "chronocopy.<command>/1"`. Fields are only ever added within a schema version; a breaking change bumps it. Sizes are in bytes and times in ISO 8601 with the offset.
+**Machine-readable output.** `--json` on `snapshots`, `ls`, `versions`, `status`, `diff`, `check`, `backup`, `cleanup --dry-run`, `purge --dry-run`, `ps` and `schedule status` prints one JSON document on stdout; warnings and progress go to stderr. Each document starts with `"schema": "chronocopy.<command>/1"`. The schema names of `snapshots` and `repo init` are still `chronocopy.list/1` and `chronocopy.init/1`. Fields are only ever added within a schema version; a breaking change bumps it. Sizes are in bytes and times in ISO 8601 with the offset.
 
 **Exit codes.**
 
@@ -354,7 +355,7 @@ A static Astro site (TypeScript) at chronocopy.app, living in a `site/` folder o
 | --- | --- |
 | Home | Diff dial logo, one-line pitch, the three promises (only diffs are copied, every version is kept, restore by date or version), a short terminal demo, download button |
 | Features | Multiple sources and patterns, diff before copying, remote inventory, history plus large-file handling, SMB auto-mount, status sizes |
-| Install | Download from GitHub Releases, checksum check, the one-time `xattr` step until the binary is notarized, first config and `init` |
+| Install | Download from GitHub Releases, checksum check, the one-time `xattr` step until the binary is notarized, first config and `repo init` |
 | Commands | Reference for every command and flag, generated from the CLI |
 | Restore recipes | Previous version of a file, a folder at a date, deleted files, a whole Mac |
 | For AI agents | The LLM guide, links to `/llms.txt` and `/llms-full.txt`, the agent skill |
@@ -382,7 +383,7 @@ A static Astro site (TypeScript) at chronocopy.app, living in a `site/` folder o
 
 **Stages.**
 
-1. Stage 1: config, `init`, `backup`, `diff`, `status`, `check`, `cleanup`, `list`, `ls`, versions, purge, `restore`, --json output, llms.txt and llms-full.txt, CI and releases. The agent skill and the chronocopy.app website can follow in stage 2.
+1. Stage 1: config, `repo init`, `backup`, `diff`, `status`, `check`, `cleanup`, `snapshots`, `ls`, versions, purge, `restore`, --json output, llms.txt and llms-full.txt, CI and releases. The agent skill and the chronocopy.app website can follow in stage 2.
 2. Stage 2: a Homebrew tap, signing and notarization.
 3. Later ideas: parallel copying, notifications, a `mount` helper for SMB, thinned retention (keep one per week or month beyond N days).
 

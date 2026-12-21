@@ -59,7 +59,7 @@ fn back_up_change_and_restore() {
     assert_eq!(changes(1), ["added", "modified"]);
     assert_eq!(changes(2), ["added", "deleted"]);
 
-    let list = env.run(&["--json", "list"]).exits(0).json();
+    let list = env.run(&["--json", "snapshots"]).exits(0).json();
     assert_eq!(list["snapshots"].as_array().unwrap().len(), 2);
     assert_eq!(list["snapshots"][1]["index"], "~0");
     assert_eq!(list["snapshots"][1]["new_bytes"], "second version".len() + "new".len());
@@ -606,10 +606,10 @@ fn ps_names_who_holds_a_lock() {
 #[test]
 fn init_never_creates_a_missing_parent() {
     let env = Env::new();
-    env.run(&["init"]).exits(1);
+    env.run(&["repo", "init"]).exits(1);
     fs::remove_dir_all(env.path("nas")).unwrap();
     // As with an unmounted share: nothing may appear on the local disk.
-    env.run(&["init"]).exits(1);
+    env.run(&["repo", "init"]).exits(1);
     assert!(!env.exists("nas"));
 }
 

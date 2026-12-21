@@ -109,7 +109,7 @@ pub struct SmbFile {
     pub share: String,
     pub user: String,
     /// Plain text; keep the file at mode 600.
-    pub password: String,
+    pub password: Secret,
     /// Folder inside the share that holds the repository (default: the share itself).
     #[serde(default)]
     pub path: String,
@@ -138,8 +138,10 @@ pub struct RetentionFile {
     pub keep_days: Option<u32>,
 }
 
-/// A password that cannot be printed by accident.
-#[derive(Clone)]
+// A password that cannot be printed by accident, also while the config is being read.
+#[derive(Clone, Deserialize, JsonSchema)]
+#[serde(transparent)]
+#[schemars(inline)]
 pub struct Secret(String);
 
 impl Secret {
@@ -182,6 +184,13 @@ pub struct Source {
     /// The keep list, if the source obeys `.gitignore` files.
     pub gitignore: Option<Vec<String>>,
     pub rules: Rules,
+}
+
+impl Source {
+    /// The configured source called `name`.
+    pub fn find<'a>(sources: &'a [Self], name: &SourceName) -> Option<&'a Self> {
+        sources.iter().find(|source| &source.name == name)
+    }
 }
 
 #[derive(Debug)]
@@ -311,7 +320,7 @@ impl Smb {
         let inside = file.path.trim_matches('/');
         Ok(Self {
             address: SmbAddress { host: file.host, share: file.share, user: file.user },
-            password: Secret(file.password),
+            password: file.password,
             path: (!inside.is_empty()).then(|| RelPath::parse(inside)).transpose()?,
             mount_point,
             connect_timeout: duration(file.connect_timeout.as_deref().unwrap_or("30s"))?,
@@ -391,6 +400,50 @@ mod tests {
         let config = load(&starter(&host)).unwrap();
         assert_eq!(config.host, host);
         assert_eq!(config.sources.len(), 2);
+    }
+
+    #[test]
+    fn durations_take_ms_s_and_m() {
+        assert_eq!(duration("30s").unwrap(), Duration::from_secs(30));
+        assert_eq!(duration("500ms").unwrap(), Duration::from_millis(500));
+        assert_eq!(duration("2m").unwrap(), Duration::from_secs(120));
+        assert_eq!(duration("7").unwrap(), Duration::from_secs(7));
+        for bad in ["", "s", "5h", "-1", "1.5s", "10 s"] {
+            assert!(duration(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn paths_are_absolute_or_start_with_the_home_folder() {
+        let home = home().unwrap();
+        assert_eq!(expand("~").unwrap(), home);
+        assert_eq!(expand("~/x/y").unwrap(), home.join("x/y"));
+        assert_eq!(expand("/abs/path").unwrap(), PathBuf::from("/abs/path"));
+        for bad in ["~bob/x", "relative/path", ""] {
+            assert!(expand(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn smb_settings_are_checked() {
+        for (from, to) in [
+            (r#"host = "nas.local""#, r#"host = "smb://nas.local""#),
+            (r#"host = "nas.local""#, r#"host = "csaba@nas.local""#),
+            (r#"share = "backup""#, r#"share = "back/up""#),
+            (r#"share = "backup""#, r#"share = """#),
+            (r#"path = "chronocopy""#, r#"path = "../x""#),
+            (r#"connect_timeout = "5s""#, r#"connect_timeout = "5h""#),
+        ] {
+            assert!(load(&SMB.replacen(from, to, 1)).is_err(), "{to}");
+        }
+        let both = format!("repo = \"/r\"\n{SMB}");
+        assert!(load(&both.replacen(r#"host = "Mac Mini.local""#, "", 1)).is_err(), "repo and smb together");
+    }
+
+    #[test]
+    fn the_password_is_hidden_in_the_raw_file_too() {
+        let file: ConfigFile = toml::from_str(SMB).unwrap();
+        assert!(!format!("{file:?}").contains("s3cret"));
     }
 
     #[test]

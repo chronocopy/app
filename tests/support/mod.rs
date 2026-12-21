@@ -41,7 +41,7 @@ impl Env {
             fs::create_dir(env.path(folder)).unwrap();
         }
         env.configure("");
-        env.run(&["init"]).exits(0);
+        env.run(&["repo", "init"]).exits(0);
         env
     }
 
@@ -104,6 +104,11 @@ impl Env {
             out: String::from_utf8_lossy(&output.stdout).into_owned(),
             err: String::from_utf8_lossy(&output.stderr).into_owned(),
         }
+    }
+
+    /// Like `run`, with `--json` in front, which also makes a usage error a document.
+    pub fn run_json(&self, arguments: &[&str]) -> Run {
+        self.run(&[&["--json"], arguments].concat())
     }
 
     pub fn to(&self, folder: &str) -> String {

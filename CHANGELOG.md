@@ -6,6 +6,26 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `list` is now `snapshots`, and `init` is now `repo init`, so that `list` no longer sits beside `ls` with
+  a different meaning. The old names are gone. The `schema` names in `--json` output do not change.
+- `ls` and `restore` describe `--date`, `--version` and `--deleted` in the same words, and `--dry-run`,
+  `--progress` and `--break-lock` read the same on every command. The `--break-lock` help now points to
+  `chronocopy ps`. The minimum Rust version for building is now stated in `Cargo.toml` (1.89).
+
+### Fixed
+
+- `cleanup` and `purge` hold less of the history in memory at once (about a quarter less in a test with
+  60 snapshots of 30,000 files), `restore` by date reads only the snapshot it needs unless a large file is
+  involved, and `check` no longer builds a list of users for every stored file.
+
+### Security
+
+- File names with control characters, such as escape codes or line breaks, can no longer redraw the
+  terminal or forge extra lines in text output, warnings and errors. They show as `?`. `--json` is unchanged.
+- The SMB password is held in a type that never prints, also while the config file is being read.
+
 ## [0.0.4] - 2026-12-21
 
 ### Added

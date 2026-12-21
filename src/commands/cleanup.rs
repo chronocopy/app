@@ -1,5 +1,7 @@
 //! `cleanup`: drop history older than the retention period, then whatever nothing refers to.
 
+use std::collections::BTreeSet;
+
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
@@ -48,7 +50,7 @@ pub fn run(session: &Session, options: Options) -> Result<CleanupReport> {
     let removed = retention::expired(&ids, options.now, days);
     mine.snapshots.retain(|manifest| !removed.contains(&manifest.id));
 
-    let mut expired = std::collections::BTreeSet::new();
+    let mut expired = BTreeSet::new();
     let edited = mine.edit(|manifest| {
         manifest.deleted.retain(|tombstone| {
             let old = retention::tombstone_expired(tombstone, options.now, days);

@@ -10,7 +10,7 @@ use crate::{
     infra::repo::{Found, Repo, orphans},
 };
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub struct HostState {
     /// Oldest first.
     pub snapshots: Vec<Manifest>,
@@ -22,16 +22,16 @@ impl HostState {
         self.snapshots.iter().chain(&self.inventory)
     }
 
-    fn manifests_mut(&mut self) -> impl Iterator<Item = &mut Manifest> {
-        self.snapshots.iter_mut().chain(&mut self.inventory)
-    }
-
-    /// Edits every manifest and returns those that are now different.
-    pub fn edit(&mut self, mut change: impl FnMut(&mut Manifest)) -> Edited {
-        let before = self.clone();
-        self.manifests_mut().for_each(&mut change);
-        let snapshots = self.snapshots.iter().filter(|m| !before.snapshots.contains(m)).cloned().collect();
-        let inventory = self.inventory.clone().filter(|m| before.inventory.as_ref() != Some(m));
+    /// Runs `remove` on every manifest and returns the ones that lost entries. `remove` may only take
+    /// entries out, so a changed count is what tells that a manifest changed, without a copy to compare.
+    pub fn edit(&mut self, mut remove: impl FnMut(&mut Manifest)) -> Edited {
+        let mut shrunk = |manifest: &mut Manifest| {
+            let before = (manifest.files.len(), manifest.deleted.len());
+            remove(manifest);
+            (before != (manifest.files.len(), manifest.deleted.len())).then(|| manifest.clone())
+        };
+        let snapshots = self.snapshots.iter_mut().filter_map(&mut shrunk).collect();
+        let inventory = self.inventory.as_mut().and_then(shrunk);
         Edited { snapshots, inventory }
     }
 }
@@ -75,4 +75,49 @@ pub fn count(found: &[&Found]) -> Count {
 
 pub fn remove(repo: &Repo, found: &[&Found]) -> Result<()> {
     found.iter().try_for_each(|found| repo.remove(&found.file))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::domain::{
+        manifest::FileEntry,
+        types::{FileKey, RelPath, SnapshotId, SourceName, Store},
+    };
+
+    fn manifest(id: SnapshotId, paths: &[&str]) -> Manifest {
+        let files = paths
+            .iter()
+            .map(|path| FileEntry {
+                key: FileKey::new(SourceName::parse("a").unwrap(), RelPath::parse(path).unwrap()),
+                size: 1,
+                mtime: 0,
+                mode: None,
+                hash: blake3::hash(path.as_bytes()).into(),
+                store: Store::Object,
+            })
+            .collect();
+        Manifest::new(HostName::parse("h").unwrap(), id, vec![], files, vec![])
+    }
+
+    #[test]
+    fn only_the_manifests_that_lost_something_come_back() {
+        let first = SnapshotId::at(Utc::now());
+        let mut state = HostState {
+            snapshots: vec![manifest(first, &["old", "kept"]), manifest(first.next(), &["kept"])],
+            inventory: Some(manifest(first.next().next(), &["kept"])),
+        };
+        let edited = state.edit(|manifest| manifest.files.retain(|entry| entry.key.path.as_str() != "old"));
+        assert_eq!(edited.snapshots.len(), 1);
+        assert_eq!(edited.snapshots[0].id, first);
+        assert_eq!(edited.snapshots[0].files.len(), 1);
+        assert!(edited.inventory.is_none());
+        assert_eq!(state.snapshots[0].files.len(), 1, "the state itself is edited too");
+
+        assert!(state.edit(|_| {}).snapshots.is_empty(), "nothing to remove, nothing returned");
+        let all = state.edit(|manifest| manifest.files.clear());
+        assert_eq!((all.snapshots.len(), all.inventory.is_some()), (2, true));
+    }
 }

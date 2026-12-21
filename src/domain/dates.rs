@@ -66,7 +66,7 @@ impl DateSpec {
             }
         };
         found.ok_or_else(|| {
-            let hint = format!("The oldest snapshot is {oldest}; `chronocopy list` shows all of them.");
+            let hint = format!("The oldest snapshot is {oldest}; `chronocopy snapshots` shows all of them.");
             Failure::new(Code::NotFound, "no snapshot matches that date", hint).into()
         })
     }

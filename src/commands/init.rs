@@ -1,4 +1,4 @@
-//! `init`: create the repository layout.
+//! `repo init`: create the repository layout.
 
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;

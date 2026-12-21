@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::render::number;
+use super::render::{number, safe};
 use crate::{
     commands::progress::{Event, Outcome, Progress, Stage},
     domain::size,
@@ -73,7 +73,7 @@ impl View {
             Event::Start { files, bytes } => *self = Self { started: true, files, bytes, ..Self::default() },
             Event::File { name, size } => {
                 // A file name must not be able to move the cursor or break the line.
-                let name = name.chars().map(|c| if c.is_control() { '?' } else { c }).collect();
+                let name = safe(name).into_owned();
                 self.current = Some(Current { name, size, stage: None, count: 0 });
             }
             Event::Bytes(stage, count) => {

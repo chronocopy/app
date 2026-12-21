@@ -17,7 +17,7 @@ use crate::{
         plan::{Absence, Scanned},
         types::{FileKey, RelPath, SourceName},
     },
-    infra::{config::Source, repo::mtime_nanos},
+    infra::{config::Source, files::mtime_nanos},
 };
 
 #[derive(Debug, Default)]
@@ -146,7 +146,7 @@ impl Scan {
 
     /// Why `key`, known from the last backup, was not found. Its source must be configured.
     pub fn absence(&self, sources: &[Source], key: &FileKey) -> Absence {
-        let Some(source) = sources.iter().find(|s| s.name == key.source) else { return Absence::Excluded };
+        let Some(source) = Source::find(sources, &key.source) else { return Absence::Excluded };
         let path = key.path.as_str();
         let hidden = self.skipped.contains_key(&key.source)
             || self.unreadable.iter().any(|(name, folder)| {

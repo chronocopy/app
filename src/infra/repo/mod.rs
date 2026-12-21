@@ -5,11 +5,10 @@ pub mod lock;
 use std::{
     collections::BTreeSet,
     fs::{self, File},
-    io::{self, ErrorKind, Read, Write},
-    os::unix::fs::PermissionsExt,
+    io::{self, ErrorKind, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, bail, ensure};
@@ -23,9 +22,12 @@ use crate::{
         failure::{Code, Failure},
         manifest::{FORMAT, Manifest, TOOL_VERSION},
         refs::StoredFile,
-        types::{ContentHash, FileKey, FileMode, HostName, RelPath, SnapshotId, SourceName},
+        types::{ContentHash, FileKey, HostName, RelPath, SnapshotId, SourceName},
     },
-    infra::sys,
+    infra::{
+        files::{Copied, CopyError, Temporary, copy_atomic, mtime_nanos, same_time, system_time},
+        sys,
+    },
 };
 
 const DESCRIPTOR: &str = "repo.toml";
@@ -38,141 +40,11 @@ struct Descriptor {
     created_by: String,
 }
 
-/// Why a file could not be stored. The two sides are handled differently.
-#[derive(Debug)]
-pub enum CopyError {
-    Source(io::Error),
-    Destination(io::Error),
-    /// The source file changed while it was read.
-    Changed,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct Copied {
-    pub hash: ContentHash,
-    pub size: u64,
-}
-
 /// A stored file as found on the share.
 #[derive(Debug)]
 pub struct Found {
     pub file: StoredFile,
     pub size: u64,
-}
-
-const CHUNK: usize = 1 << 20;
-
-/// Reads to the end, handing on one chunk at a time.
-fn for_chunks<E>(
-    input: &mut File,
-    read_failed: impl Fn(io::Error) -> E,
-    mut each: impl FnMut(&[u8]) -> Result<(), E>,
-) -> Result<(), E> {
-    let mut buffer = vec![0; CHUNK];
-    loop {
-        match input.read(&mut buffer) {
-            Ok(0) => return Ok(()),
-            Ok(read) => each(&buffer[..read])?,
-            Err(error) if error.kind() == ErrorKind::Interrupted => {}
-            Err(error) => return Err(read_failed(error)),
-        }
-    }
-}
-
-/// `on_read` is told how many bytes each chunk had.
-pub fn hash_file(path: &Path, on_read: impl Fn(u64)) -> io::Result<ContentHash> {
-    let mut hasher = blake3::Hasher::new();
-    for_chunks(&mut File::open(path)?, std::convert::identity, |chunk| {
-        hasher.update(chunk);
-        on_read(chunk.len() as u64);
-        Ok(())
-    })?;
-    Ok(hasher.finalize().into())
-}
-
-pub fn mtime_nanos(metadata: &fs::Metadata) -> i64 {
-    use std::os::unix::fs::MetadataExt;
-    metadata.mtime().saturating_mul(1_000_000_000).saturating_add(metadata.mtime_nsec())
-}
-
-pub fn system_time(nanos: i64) -> SystemTime {
-    let offset = Duration::from_nanos(nanos.unsigned_abs());
-    if nanos >= 0 { UNIX_EPOCH + offset } else { UNIX_EPOCH - offset }
-}
-
-/// Copies `source` into `target`, hashing on the way. `accept` sees the result before anything is
-/// renamed into place, so a half-written or unwanted file never appears under `target`.
-pub fn copy_atomic(
-    source: &Path,
-    temporary: &Path,
-    target: &Path,
-    mtime: i64,
-    mode: Option<FileMode>,
-    on_copied: &dyn Fn(u64),
-    accept: impl FnOnce(&Copied) -> bool,
-) -> Result<Copied, CopyError> {
-    use CopyError::{Changed, Destination, Source};
-
-    let mut input = File::open(source).map_err(Source)?;
-    let guard = Temporary::create(temporary).map_err(Destination)?;
-    let permit = |bits| guard.file.set_permissions(fs::Permissions::from_mode(bits)).map_err(Destination);
-    // Private until complete, so a secret is never readable more widely than its original.
-    if mode.is_some() {
-        permit(0o600)?;
-    }
-    let mut output = &guard.file;
-    let mut hasher = blake3::Hasher::new();
-    let mut size = 0;
-    for_chunks(&mut input, Source, |chunk| {
-        hasher.update(chunk);
-        output.write_all(chunk).map_err(Destination)?;
-        size += chunk.len() as u64;
-        on_copied(chunk.len() as u64);
-        Ok(())
-    })?;
-    let copied = Copied { hash: hasher.finalize().into(), size };
-    if !accept(&copied) {
-        return Err(Changed);
-    }
-    sys::sync(&guard.file).map_err(Destination)?;
-    // Some servers refuse to set times; the manifest is what counts.
-    let _ = guard.file.set_modified(system_time(mtime));
-    if let Some(mode) = mode {
-        permit(mode.bits())?;
-    }
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(Destination)?;
-    }
-    guard.persist(target).map_err(Destination)?;
-    Ok(copied)
-}
-
-/// A file that is deleted again unless it is renamed into place.
-struct Temporary {
-    path: Option<PathBuf>,
-    file: File,
-}
-
-impl Temporary {
-    fn create(path: &Path) -> io::Result<Self> {
-        let file = File::options().write(true).create_new(true).open(path)?;
-        Ok(Self { path: Some(path.into()), file })
-    }
-
-    fn persist(mut self, target: &Path) -> io::Result<()> {
-        let Some(path) = &self.path else { return Ok(()) };
-        fs::rename(path, target)?;
-        self.path = None;
-        Ok(())
-    }
-}
-
-impl Drop for Temporary {
-    fn drop(&mut self) {
-        if let Some(path) = &self.path {
-            let _ = fs::remove_file(path);
-        }
-    }
 }
 
 /// Servers may change the case or Unicode form of a name. Comparing folded names means a file that
@@ -210,7 +82,7 @@ impl Repo {
             Failure::new(
                 Code::Repository,
                 format!("no repository at {} ({error})", root.display()),
-                "Check that the share is mounted, or create the repository with `chronocopy init`.",
+                "Check that the share is mounted, or create the repository with `chronocopy repo init`.",
             )
         })?;
         let descriptor: Descriptor = toml::from_str(&text).with_context(|| format!("invalid {}", path.display()))?;
@@ -487,11 +359,6 @@ impl Repo {
     }
 }
 
-/// Servers keep times with less precision than APFS.
-pub fn same_time(a: i64, b: i64) -> bool {
-    a.abs_diff(b) < 1_000_000
-}
-
 fn parse_current(relative: &str) -> Option<StoredFile> {
     let (host, rest) = relative.split_once('/')?;
     let (source, path) = rest.split_once('/')?;
@@ -509,6 +376,41 @@ fn ignore_missing(result: io::Result<()>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn repository() -> (tempfile::TempDir, Repo) {
+        let folder = tempfile::tempdir().unwrap();
+        let repo = Repo::init(&folder.path().join("repo"), Utc::now()).unwrap();
+        (folder, repo)
+    }
+
+    #[test]
+    fn only_our_own_files_are_listed_and_deleted() {
+        let (_folder, repo) = repository();
+        let hash = ContentHash::from(blake3::hash(b"x"));
+        let object = StoredFile::Object(hash);
+        let key = FileKey::new(SourceName::parse("docs").unwrap(), RelPath::parse("a/b.txt").unwrap());
+        let current = StoredFile::Current(HostName::parse("h").unwrap(), key);
+        for file in [&object, &current] {
+            let path = repo.path_of(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "x").unwrap();
+        }
+        let root = repo.root();
+        // Things that a share or a person leaves around, and that are not ours.
+        fs::write(root.join("objects/readme.txt"), "x").unwrap();
+        fs::write(root.join("objects/._junk"), "x").unwrap();
+        fs::write(root.join("current/loose-file"), "x").unwrap();
+
+        let found: Vec<_> = repo.stored_files().unwrap().into_iter().map(|found| found.file).collect();
+        assert_eq!(found, [object.clone(), current.clone()]);
+
+        repo.remove(&current).unwrap();
+        assert!(!root.join("current/h").exists(), "emptied folders are tidied up");
+        assert!(root.join("current/loose-file").exists() && root.join("objects/readme.txt").exists());
+        repo.remove(&object).unwrap();
+        repo.remove(&object).unwrap();
+        assert!(root.join("objects").exists() && root.join("current").exists());
+    }
 
     #[test]
     fn a_renamed_form_of_a_referenced_file_is_not_an_orphan() {

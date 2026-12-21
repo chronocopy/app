@@ -18,6 +18,15 @@ const VERSION: &str = concat!(
 );
 
 /// Back up folders to a NAS share with dated snapshots, and restore any file as it was.
+// One wording per flag that several commands have, so that they cannot drift apart.
+const DRY_RUN: &str = "Show what would happen and change nothing";
+const BACKUP_DRY_RUN: &str = "Show what would happen and change nothing; same as `diff`";
+const PROGRESS: &str = "Show the percentage and each file on stderr while it runs";
+const BREAK_LOCK: &str = "Clear a lock left by a crashed run; look at `chronocopy ps` first";
+const BREAK_LOCKS: &str = "Clear locks left by crashed runs; look at `chronocopy ps` first";
+const EXCLUDE: &str = "Leave these out, as <source>/<glob>";
+const KEEP: &str = "Keep these, as <source>/<glob>";
+
 #[derive(Debug, Parser)]
 #[command(name = "chronocopy", version = VERSION, disable_help_subcommand = true)]
 pub struct Cli {
@@ -41,16 +50,13 @@ pub struct Cli {
 pub enum Command {
     /// Copy new and changed files, and write a snapshot
     Backup {
-        /// Show what would happen; same as `diff`
-        #[arg(long)]
+        #[arg(long, help = BACKUP_DRY_RUN)]
         dry_run: bool,
         #[command(flatten)]
         options: BackupArgs,
-        /// Clear a lock left by a crashed run
-        #[arg(long)]
+        #[arg(long, help = BREAK_LOCK)]
         break_lock: bool,
-        /// Show the percentage and each file on stderr while it runs
-        #[arg(long)]
+        #[arg(long, help = PROGRESS)]
         progress: bool,
         /// Print the start time on stderr first, for log files
         #[arg(long)]
@@ -65,8 +71,7 @@ pub enum Command {
         /// Only check that each file exists with the right size
         #[arg(long)]
         quick: bool,
-        /// Show the percentage and each file on stderr while it runs
-        #[arg(long)]
+        #[arg(long, help = PROGRESS)]
         progress: bool,
     },
     /// Delete history older than the retention period
@@ -74,14 +79,12 @@ pub enum Command {
         /// Days of history to keep [default: retention.keep_days]
         #[arg(long, value_name = "N")]
         keep_days: Option<u32>,
-        /// List what would go and the space freed
-        #[arg(long)]
+        #[arg(long, help = DRY_RUN)]
         dry_run: bool,
-        /// Do not require a terminal
+        /// Needed when there is no terminal; with one, cleanup does not ask
         #[arg(long)]
         yes: bool,
-        /// Clear locks left by crashed runs
-        #[arg(long)]
+        #[arg(long, help = BREAK_LOCKS)]
         break_lock: bool,
     },
     /// Remove matching files from every snapshot of this host
@@ -89,32 +92,22 @@ pub enum Command {
         /// What to remove, as <source>/<glob>
         #[arg(required = true)]
         patterns: Vec<String>,
-        /// Keep these, as <source>/<glob>
-        #[arg(long, value_name = "PATTERN")]
+        #[arg(long, value_name = "PATTERN", help = KEEP)]
         exclude: Vec<String>,
-        /// Stop after the list
-        #[arg(long)]
+        #[arg(long, help = DRY_RUN)]
         dry_run: bool,
-        /// Do not ask for confirmation
+        /// Do not ask for confirmation; needed when there is no terminal
         #[arg(long)]
         yes: bool,
-        /// Clear locks left by crashed runs
-        #[arg(long)]
+        #[arg(long, help = BREAK_LOCKS)]
         break_lock: bool,
     },
     /// List the snapshots of this host
-    List,
+    Snapshots,
     /// List files as they were at a date
     Ls {
-        /// Snapshot to show: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
-        #[arg(long, value_parser = str::parse::<DateSpec>, conflicts_with = "version")]
-        date: Option<DateSpec>,
-        /// Show which version of each file `restore --version` would pick
-        #[arg(long, value_name = "~N", value_parser = versions_back)]
-        version: Option<usize>,
-        /// List kept deleted files instead
-        #[arg(long, conflicts_with = "version")]
-        deleted: bool,
+        #[command(flatten)]
+        state: StateArgs,
         #[command(flatten)]
         files: FileArgs,
     },
@@ -129,40 +122,31 @@ pub enum Command {
         /// Files, as <source>/<glob>
         #[arg(required = true)]
         patterns: Vec<String>,
-        /// Leave these out, as <source>/<glob>
-        #[arg(long, value_name = "PATTERN")]
+        #[arg(long, value_name = "PATTERN", help = EXCLUDE)]
         exclude: Vec<String>,
     },
     /// Copy files as they were into a folder; originals are never touched
     Restore {
-        /// Restore the state at: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
-        #[arg(long, value_parser = str::parse::<DateSpec>, conflicts_with = "version")]
-        date: Option<DateSpec>,
-        /// Restore an earlier version of each file: ~0 is the newest
-        #[arg(long, value_name = "~N", value_parser = versions_back)]
-        version: Option<usize>,
-        /// Restore the last version of kept deleted files
-        #[arg(long, conflicts_with = "version")]
-        deleted: bool,
+        #[command(flatten)]
+        state: StateArgs,
         /// Target folder
         #[arg(long, value_name = "DIR")]
         to: PathBuf,
         /// Replace files that already exist in the target folder
         #[arg(long)]
         overwrite: bool,
-        /// List the files and total size only
-        #[arg(long)]
+        #[arg(long, help = DRY_RUN)]
         dry_run: bool,
-        /// Show the percentage and each file on stderr while it runs
-        #[arg(long)]
+        #[arg(long, help = PROGRESS)]
         progress: bool,
         #[command(flatten)]
         files: FileArgs,
     },
     /// Show other chronocopy runs, on this Mac and on the NAS
     Ps,
-    /// Create the repository
-    Init,
+    /// Work with the repository
+    #[command(subcommand)]
+    Repo(RepoCommand),
     /// Run `backup` on a schedule with launchd
     #[command(subcommand)]
     Schedule(ScheduleCommand),
@@ -181,14 +165,19 @@ pub enum Command {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum RepoCommand {
+    /// Create the repository on the NAS
+    Init,
+}
+
+#[derive(Debug, Subcommand)]
 pub enum ScheduleCommand {
     /// Write and load the launchd agent; installing again replaces it
     Install {
         /// Hours between runs: 1, 2, 3, 4, 6, 8, 12 or 24
         #[arg(long, value_name = "N", default_value = "1", value_parser = str::parse::<Every>)]
         every: Every,
-        /// Show the agent file and change nothing
-        #[arg(long)]
+        #[arg(long, help = DRY_RUN)]
         dry_run: bool,
     },
     /// Unload and remove the launchd agent
@@ -221,12 +210,25 @@ pub struct BackupArgs {
     pub strict: bool,
 }
 
+/// Which state of the files a command looks at.
+#[derive(Debug, Args)]
+pub struct StateArgs {
+    /// Snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
+    #[arg(long, value_parser = str::parse::<DateSpec>, conflicts_with = "version")]
+    pub date: Option<DateSpec>,
+    /// Version of each file instead of a snapshot: ~0 is the newest
+    #[arg(long, value_name = "~N", value_parser = versions_back)]
+    pub version: Option<usize>,
+    /// The last version of kept deleted files instead
+    #[arg(long, conflicts_with = "version")]
+    pub deleted: bool,
+}
+
 #[derive(Debug, Args)]
 pub struct FileArgs {
     /// Files, as <source>/<glob>; a folder means everything below it
     pub patterns: Vec<String>,
-    /// Leave these out, as <source>/<glob>
-    #[arg(long, value_name = "PATTERN")]
+    #[arg(long, value_name = "PATTERN", help = EXCLUDE)]
     pub exclude: Vec<String>,
 }
 
@@ -243,5 +245,35 @@ mod tests {
     #[test]
     fn definition_is_consistent() {
         Cli::command().debug_assert();
+    }
+
+    /// Every command that has one of these flags words it the same way.
+    #[test]
+    fn shared_flags_read_the_same_everywhere() {
+        fn visit(command: &clap::Command, found: &mut Vec<(String, String)>) {
+            for argument in command.get_arguments() {
+                let help = argument.get_help().map(ToString::to_string).unwrap_or_default();
+                found.push((argument.get_id().to_string(), help));
+            }
+            command.get_subcommands().for_each(|sub| visit(sub, found));
+        }
+        let mut found = Vec::new();
+        visit(&Cli::command(), &mut found);
+        let allowed = |id: &str| -> &[&str] {
+            match id {
+                "dry_run" => &[DRY_RUN, BACKUP_DRY_RUN],
+                "progress" => &[PROGRESS],
+                "break_lock" => &[BREAK_LOCK, BREAK_LOCKS],
+                _ => &[],
+            }
+        };
+        let mut seen = 0;
+        for (id, help) in &found {
+            if !allowed(id).is_empty() {
+                seen += 1;
+                assert!(allowed(id).contains(&help.as_str()), "--{id}: {help}");
+            }
+        }
+        assert!(seen >= 10, "found only {seen} shared flags");
     }
 }

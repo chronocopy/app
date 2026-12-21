@@ -3,6 +3,9 @@ name: CI
 on:
   push:
   pull_request:
+  # Advisories appear without any change here, so the audit also runs once a week.
+  schedule:
+    - cron: '17 5 * * 1'
 
 permissions:
   contents: read
@@ -15,8 +18,15 @@ jobs:
         os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit

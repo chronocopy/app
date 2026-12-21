@@ -1,4 +1,5 @@
 pub mod config;
+pub mod files;
 pub mod interrupt;
 pub mod launchd;
 pub mod mount;

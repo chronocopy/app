@@ -34,7 +34,7 @@ Dependencies only point downwards.
 | --- | --- | --- |
 | `src/cli/` | `clap` arguments, text and JSON output, prompts | The only code that prints or prompts |
 | `src/commands/` | One module per command | Only orchestrates; returns a serializable report |
-| `src/infra/` | Config, repository, locks, scanning, `sys/` system calls | `infra/repo/` alone builds, writes and deletes NAS paths |
+| `src/infra/` | Config, repository, locks, scanning, file primitives (`files.rs`), `sys/` system calls | `infra/repo/` alone builds, writes and deletes NAS paths |
 | `src/domain/` | Types, patterns, diff plan, retention, references, dates | Pure: no file system, clock or terminal |
 
 ## Code rules

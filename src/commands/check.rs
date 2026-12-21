@@ -19,7 +19,10 @@ use crate::{
         manifest::Manifest,
         refs::{Expected, LiveSet, StoredFile},
     },
-    infra::repo::{hash_file, mtime_nanos, same_time},
+    infra::{
+        files::{hash_file, mtime_nanos, same_time},
+        repo::Repo,
+    },
 };
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -84,6 +87,32 @@ fn inspect(session: &Session, file: &StoredFile, expected: Expected, quick: bool
     }
 }
 
+/// The backed-up files that need each of `wanted`, as `host: source/path`. Reads every manifest again,
+/// which is why `run` only asks when something is wrong.
+fn users(session: &Session, wanted: &BTreeSet<StoredFile>) -> Result<BTreeMap<StoredFile, BTreeSet<String>>> {
+    let repo: &Repo = &session.repo;
+    let mut users: BTreeMap<StoredFile, BTreeSet<String>> = BTreeMap::new();
+    for host in repo.hosts()? {
+        let mut visit = |manifest: &Manifest| {
+            for entry in manifest.stored() {
+                let file = StoredFile::of(&host, entry);
+                if wanted.contains(&file) {
+                    users.entry(file).or_default().insert(format!("{host}: {}", entry.key));
+                }
+            }
+        };
+        for id in repo.snapshot_ids(&host)? {
+            session.interrupt.check()?;
+            // What cannot be read has been reported already.
+            repo.load(&host, id).iter().for_each(&mut visit);
+        }
+        if let Ok(Some(inventory)) = repo.inventory_file(&host) {
+            visit(&inventory);
+        }
+    }
+    Ok(users)
+}
+
 pub fn run(session: &Session, quick: bool) -> Result<CheckReport> {
     let repo = &session.repo;
     let mut report = CheckReport {
@@ -96,12 +125,14 @@ pub fn run(session: &Session, quick: bool) -> Result<CheckReport> {
     };
     session.progress.emit(Event::Phase("Reading snapshots…"));
     let mut live = LiveSet::default();
-    let mut users: BTreeMap<StoredFile, BTreeSet<String>> = BTreeMap::new();
+    // One user of each file is enough to name it in the progress line; the rest are looked up for
+    // the files that turn out to have a problem.
+    let mut first_user: BTreeMap<StoredFile, String> = BTreeMap::new();
     for host in repo.hosts()? {
         let mut add = |manifest: Manifest| {
             live.add(&manifest, manifest.stored());
             for entry in manifest.stored() {
-                users.entry(StoredFile::of(&host, entry)).or_default().insert(format!("{host}: {}", entry.key));
+                first_user.entry(StoredFile::of(&host, entry)).or_insert_with(|| format!("{host}: {}", entry.key));
             }
         };
         for id in repo.snapshot_ids(&host)? {
@@ -117,13 +148,13 @@ pub fn run(session: &Session, quick: bool) -> Result<CheckReport> {
         }
     }
 
+    let (mut missing, mut damaged) = (Vec::new(), Vec::new());
     let files = live.iter().count() as u64;
     session.progress.emit(Event::Start { files, bytes: if quick { 0 } else { live.size() } });
     for (file, expected) in live.iter() {
         session.interrupt.check()?;
         report.checked.add(expected.size);
-        let used_by: Vec<String> = users.get(file).into_iter().flatten().cloned().collect();
-        let name = used_by.first().map_or("", String::as_str);
+        let name = first_user.get(file).map_or("", String::as_str);
         session.progress.emit(Event::File { name, size: expected.size });
         let state = inspect(session, file, expected, quick);
         session.progress.emit(Event::FileDone(match state {
@@ -134,17 +165,34 @@ pub fn run(session: &Session, quick: bool) -> Result<CheckReport> {
         }));
         let problem = || {
             let path = repo.path_of(file);
-            Problem { stored: path.strip_prefix(repo.root()).unwrap_or(&path).display().to_string(), used_by }
+            Problem { stored: path.strip_prefix(repo.root()).unwrap_or(&path).display().to_string(), used_by: vec![] }
         };
         match state {
             State::Good => {}
-            State::Missing => report.missing.push(problem()),
-            State::Damaged => report.damaged.push(problem()),
+            State::Missing => {
+                report.missing.push(problem());
+                missing.push(file.clone());
+            }
+            State::Damaged => {
+                report.damaged.push(problem());
+                damaged.push(file.clone());
+            }
             State::Newer => report.warnings.push(format!(
                 "{} is newer than the last snapshot (interrupted backup); run `chronocopy backup`",
                 problem().stored
             )),
         }
+    }
+    if !(missing.is_empty() && damaged.is_empty()) {
+        let wanted: BTreeSet<StoredFile> = missing.iter().chain(&damaged).cloned().collect();
+        let users = users(session, &wanted)?;
+        let fill = |problems: &mut [Problem], files: &[StoredFile]| {
+            for (problem, file) in problems.iter_mut().zip(files) {
+                problem.used_by = users.get(file).into_iter().flatten().cloned().collect();
+            }
+        };
+        fill(&mut report.missing, &missing);
+        fill(&mut report.damaged, &damaged);
     }
     Ok(report)
 }

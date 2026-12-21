@@ -6,6 +6,7 @@ use std::{
     fs,
     os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use anyhow::{Context, Result, bail};
@@ -27,7 +28,7 @@ use crate::{
         refs::StoredFile,
         types::{FileKey, SnapshotId, Store},
     },
-    infra::repo::{CopyError, copy_atomic},
+    infra::files::{CopyError, copy_atomic},
 };
 
 #[derive(Debug)]
@@ -122,16 +123,18 @@ struct Selection {
     warnings: Vec<String>,
 }
 
-fn select(session: &Session, options: &Options, manifests: &[Manifest]) -> Result<Selection> {
+/// The files to restore. `--version` has to read every snapshot, which is then handed back for reuse.
+fn select(session: &Session, options: &Options) -> Result<(Selection, Option<Vec<Manifest>>)> {
     if let Some(back) = options.version {
-        let picks = history::pick_versions(manifests, &options.selector, back);
+        let manifests = session.repo.manifests(&session.config.host)?;
+        let picks = history::pick_versions(&manifests, &options.selector, back);
         if picks.found.is_empty() && !picks.current_only.is_empty() {
             let message = picks.warnings(back).join("; ");
             bail!(Failure::new(Code::NotFound, message, "Restore ~0, the newest copy."));
         }
         let warnings = picks.warnings(back);
         let files = picks.found.into_iter().map(|version| version.entry).collect();
-        return Ok(Selection { snapshot: None, files, warnings });
+        return Ok((Selection { snapshot: None, files, warnings }, Some(manifests)));
     }
     if options.date.is_none() && !options.deleted {
         bail!(Failure::new(Code::Usage, "nothing says which state to restore", "Pass --date or --version."));
@@ -143,7 +146,7 @@ fn select(session: &Session, options: &Options, manifests: &[Manifest]) -> Resul
     } else {
         manifest.files.iter().filter(wanted).cloned().collect()
     };
-    Ok(Selection { snapshot: Some(manifest.id), files, warnings: vec![] })
+    Ok((Selection { snapshot: Some(manifest.id), files, warnings: vec![] }, None))
 }
 
 struct FileOutcome {
@@ -176,7 +179,10 @@ fn restore_file(
         return Ok(FileOutcome { restored: true, warning: None });
     }
     let stored = session.repo.path_of(&StoredFile::of(&session.config.host, entry));
-    let temporary = path.with_file_name(format!(".chronocopy-{}.tmp", std::process::id()));
+    // One name per file, so that a leftover of a killed run never gets in the way.
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let number = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let temporary = path.with_file_name(format!(".chronocopy-{}-{number}.tmp", std::process::id()));
     let copying = |count| session.progress.bytes(Stage::Copying, count);
     let mut newer = false;
     let result = copy_atomic(&stored, &temporary, &path, entry.mtime, entry.mode, &copying, |copied| {
@@ -207,11 +213,17 @@ fn restore_file(
 pub fn run(session: &Session, options: &Options) -> Result<RestoreReport> {
     let protected = Protected::new(session);
     let to = target_folder(&options.to, &protected)?;
-    let host = &session.config.host;
-    let manifests = session.repo.manifests(host)?;
-    let Selection { snapshot, files, mut warnings } = select(session, options, &manifests)?;
+    let (Selection { snapshot, files, mut warnings }, loaded) = select(session, options)?;
 
-    // A large file has one copy, described by the newest manifest that names it.
+    // A large file has one copy, described by the newest manifest that names it. Only that needs
+    // every snapshot, so a restore of small files by date reads the one snapshot it asked for.
+    let manifests = match loaded {
+        Some(manifests) => manifests,
+        None if files.iter().any(|entry| entry.store == Store::Current) => {
+            session.repo.manifests(&session.config.host)?
+        }
+        None => vec![],
+    };
     let latest_copies: BTreeMap<&FileKey, &FileEntry> = manifests
         .iter()
         .flat_map(Manifest::stored)

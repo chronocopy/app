@@ -5,8 +5,6 @@ This page lists every command that chronocopy offers, together with the same hel
 ## `chronocopy`
 
 ```text
-Back up folders to a NAS share with dated snapshots, and restore any file as it was
-
 Usage: chronocopy [OPTIONS] <COMMAND>
 
 Commands:
@@ -16,12 +14,12 @@ Commands:
   check      Re-hash the stored files and report missing or damaged ones
   cleanup    Delete history older than the retention period
   purge      Remove matching files from every snapshot of this host
-  list       List the snapshots of this host
+  snapshots  List the snapshots of this host
   ls         List files as they were at a date
   versions   Show when matching files changed
   restore    Copy files as they were into a folder; originals are never touched
   ps         Show other chronocopy runs, on this Mac and on the NAS
-  init       Create the repository
+  repo       Work with the repository
   schedule   Run `backup` on a schedule with launchd
   config     Work with the config file
   llm-guide  Print the whole reference, for AI agents
@@ -56,7 +54,7 @@ Options:
           Config file [default: ~/.config/chronocopy/config.toml]
 
       --dry-run
-          Show what would happen; same as `diff`
+          Show what would happen and change nothing; same as `diff`
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
@@ -71,7 +69,7 @@ Options:
           Fail if a source folder is missing or unreadable
 
       --break-lock
-          Clear a lock left by a crashed run
+          Clear a lock left by a crashed run; look at `chronocopy ps` first
 
       --progress
           Show the percentage and each file on stderr while it runs
@@ -173,7 +171,7 @@ Options:
           Days of history to keep [default: retention.keep_days]
 
       --dry-run
-          List what would go and the space freed
+          Show what would happen and change nothing
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
@@ -182,10 +180,10 @@ Options:
           Print the result as one JSON document on stdout
 
       --yes
-          Do not require a terminal
+          Needed when there is no terminal; with one, cleanup does not ask
 
       --break-lock
-          Clear locks left by crashed runs
+          Clear locks left by crashed runs; look at `chronocopy ps` first
 
   -h, --help
           Print help
@@ -210,7 +208,7 @@ Options:
           Keep these, as <source>/<glob>
 
       --dry-run
-          Stop after the list
+          Show what would happen and change nothing
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
@@ -219,21 +217,21 @@ Options:
           Print the result as one JSON document on stdout
 
       --yes
-          Do not ask for confirmation
+          Do not ask for confirmation; needed when there is no terminal
 
       --break-lock
-          Clear locks left by crashed runs
+          Clear locks left by crashed runs; look at `chronocopy ps` first
 
   -h, --help
           Print help
 ```
 
-## `chronocopy list`
+## `chronocopy snapshots`
 
 ```text
 List the snapshots of this host
 
-Usage: chronocopy list [OPTIONS]
+Usage: chronocopy snapshots [OPTIONS]
 
 Options:
       --config <FILE>
@@ -265,16 +263,16 @@ Options:
           Config file [default: ~/.config/chronocopy/config.toml]
 
       --date <DATE>
-          Snapshot to show: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
+          Snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
       --version <~N>
-          Show which version of each file `restore --version` would pick
+          Version of each file instead of a snapshot: ~0 is the newest
 
       --deleted
-          List kept deleted files instead
+          The last version of kept deleted files instead
 
       --json
           Print the result as one JSON document on stdout
@@ -336,16 +334,16 @@ Options:
           Config file [default: ~/.config/chronocopy/config.toml]
 
       --date <DATE>
-          Restore the state at: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
+          Snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
       --version <~N>
-          Restore an earlier version of each file: ~0 is the newest
+          Version of each file instead of a snapshot: ~0 is the newest
 
       --deleted
-          Restore the last version of kept deleted files
+          The last version of kept deleted files instead
 
       --json
           Print the result as one JSON document on stdout
@@ -357,7 +355,7 @@ Options:
           Replace files that already exist in the target folder
 
       --dry-run
-          List the files and total size only
+          Show what would happen and change nothing
 
       --progress
           Show the percentage and each file on stderr while it runs
@@ -390,12 +388,36 @@ Options:
           Print help
 ```
 
-## `chronocopy init`
+## `chronocopy repo`
 
 ```text
-Create the repository
+Work with the repository
 
-Usage: chronocopy init [OPTIONS]
+Usage: chronocopy repo [OPTIONS] <COMMAND>
+
+Commands:
+  init  Create the repository on the NAS
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy repo init`
+
+```text
+Create the repository on the NAS
+
+Usage: chronocopy repo init [OPTIONS]
 
 Options:
       --config <FILE>
@@ -454,7 +476,7 @@ Options:
           [default: 1]
 
       --dry-run
-          Show the agent file and change nothing
+          Show what would happen and change nothing
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting

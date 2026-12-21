@@ -154,7 +154,7 @@ that have not changed, and it works without the NAS.
 Once the check passes, create the repository. You only have to do this one time.
 
 ```bash
-chronocopy init
+chronocopy repo init
 ```
 
 ## Every day
@@ -263,7 +263,7 @@ put patterns in quotes, so that your shell does not try to expand them itself.
 
 | What you want to do | Command |
 | --- | --- |
-| See which snapshots you have | `chronocopy list` |
+| See which snapshots you have | `chronocopy snapshots` |
 | See which files existed on a given day | `chronocopy ls --date 2026-12-01` |
 | Find out when a particular file changed | `chronocopy versions 'docs/budget.xlsx'` |
 | Get a folder back as it was on a given day | `chronocopy restore --date 2026-12-01 --to ~/Restore 'docs/reports'` |
@@ -278,7 +278,7 @@ will show you the list of files and their total size without writing anything.
 
 A **date** can be written in several ways. You can give a day such as `2026-12-20`, which means the
 last backup made on that day, or a more precise moment such as `2026-12-20T15:05`. You can also use a
-snapshot id taken from the output of `list`, the word `latest`, or `~1`, which stands for the snapshot
+snapshot id taken from the output of `snapshots`, the word `latest`, or `~1`, which stands for the snapshot
 just before the newest one.
 
 ### Large files
@@ -354,7 +354,7 @@ You can then try out the connection with:
 chronocopy config check --connect
 ```
 
-If you have not run `init` yet, this command will report that there is no repository at that place,
+If you have not run `repo init` yet, this command will report that there is no repository at that place,
 which is perfectly fine at this stage because it already proves that the connection itself works.
 
 chronocopy mounts the share below `~/.chronocopy/mnt`, so you will not see it appear in Finder. If the
@@ -419,7 +419,7 @@ about each of them.
 
 | Message | What you can do about it |
 | --- | --- |
-| `no repository at …` | Either the share is not mounted, or you have not run `chronocopy init` yet. |
+| `no repository at …` | Either the share is not mounted, or you have not run `chronocopy repo init` yet. |
 | `share smb://… not reachable` | Check that your NAS is switched on and that the values in the `[smb]` section are correct. |
 | `the repository is locked by …` | Another run is currently working with the repository. If that run has crashed, you can add `--break-lock`. |
 | `others can read the password` | Restrict access to the config file with `chmod 600`. |

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Try chronocopy with your own config.local.toml.
 #
-#   scripts/try.sh             a guided tour: check, init, diff, backup, list, status
+#   scripts/try.sh             a guided tour: check, repo init, diff, backup, snapshots, status
 #   scripts/try.sh <command>   any chronocopy command, e.g. scripts/try.sh versions docs
 set -euo pipefail
 
@@ -32,7 +32,7 @@ step() {
 }
 
 step config check
-chronocopy list >/dev/null 2>&1 || step init
+chronocopy snapshots >/dev/null 2>&1 || step repo init
 
 printf '\n\033[1m== chronocopy diff\033[0m (last 15 lines; nothing is copied)\n'
 preview=$(chronocopy diff) || [ $? -eq 2 ]
@@ -51,7 +51,7 @@ else
   step backup --progress
 fi
 
-step list
+step snapshots
 step status
 step check --quick
 

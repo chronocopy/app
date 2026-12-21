@@ -29,14 +29,25 @@ pub trait Text: Report {
     fn text(&self) -> String;
 }
 
-/// `writeln!` into a `String`, which cannot fail.
+/// One line of text into a `String`. Everything on the line goes through `safe`, because it holds
+/// file names and these may hold control characters.
 macro_rules! line {
     ($out:expr) => {
         $out.push('\n')
     };
     ($out:expr, $($arg:tt)*) => {
-        { let _ = writeln!($out, $($arg)*); }
+        { let _ = writeln!($out, "{}", safe(&format!($($arg)*))); }
     };
+}
+
+/// A name or message with control characters shown as `?`, so that a file name cannot move the
+/// cursor, change the terminal or start a line of its own.
+pub(super) fn safe(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.chars().any(char::is_control) {
+        text.chars().map(|c| if c.is_control() { '?' } else { c }).collect::<String>().into()
+    } else {
+        text.into()
+    }
 }
 
 /// `12340` as `12,340`.
@@ -352,7 +363,7 @@ impl Text for ConfigInitReport {
         let config = if usual { String::new() } else { format!(" --config '{}'", self.path) };
         format!(
             "Created {}\nNext: set `repo` (or `[smb]`) and the [[source]] folders, then run\n  \
-             chronocopy{config} config check\n  chronocopy{config} init\n",
+             chronocopy{config} config check\n  chronocopy{config} repo init\n",
             self.path
         )
     }
@@ -501,6 +512,29 @@ impl Text for PsReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hostile_file_name_cannot_forge_lines_or_move_the_cursor() {
+        use crate::{
+            commands::{Count, purge::PurgeReport},
+            domain::types::{FileKey, RelPath, SourceName},
+        };
+
+        let key =
+            FileKey::new(SourceName::parse("docs").unwrap(), RelPath::parse("a\n[100%] forged\x1b[2J\rb").unwrap());
+        let report = PurgeReport {
+            dry_run: true,
+            files: vec![key],
+            snapshots_touched: 1,
+            freed: Count::default(),
+            warnings: vec![],
+        };
+        let text = report.text();
+        assert!(text.contains("docs/a?[100%] forged?[2J?b"), "{text:?}");
+        assert_eq!(text.lines().count(), 2, "{text:?}");
+        assert!(!text.contains(['\x1b', '\r']));
+        assert_eq!(safe("plain, with ünïcode"), "plain, with ünïcode");
+    }
 
     #[test]
     fn thousands_are_separated() {

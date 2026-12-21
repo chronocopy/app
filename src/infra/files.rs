@@ -1,0 +1,199 @@
+//! Local-file primitives: hashing, times and the atomic copy that backup, restore and the repository share.
+
+use std::{
+    fs::{self, File},
+    io::{self, ErrorKind, Read, Write},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use crate::{
+    domain::types::{ContentHash, FileMode},
+    infra::sys,
+};
+
+/// Why a file could not be stored. The two sides are handled differently.
+#[derive(Debug)]
+pub enum CopyError {
+    Source(io::Error),
+    Destination(io::Error),
+    /// The source file changed while it was read.
+    Changed,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Copied {
+    pub hash: ContentHash,
+    pub size: u64,
+}
+
+const CHUNK: usize = 1 << 20;
+
+/// Reads to the end, handing on one chunk at a time.
+fn for_chunks<E>(
+    input: &mut File,
+    read_failed: impl Fn(io::Error) -> E,
+    mut each: impl FnMut(&[u8]) -> Result<(), E>,
+) -> Result<(), E> {
+    // A small file does not need a megabyte; a file that grows meanwhile is simply read in more rounds.
+    let wanted = input.metadata().map_or(CHUNK as u64, |metadata| metadata.len());
+    let mut buffer = vec![0; wanted.clamp(1, CHUNK as u64) as usize];
+    loop {
+        match input.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(read) => each(&buffer[..read])?,
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(read_failed(error)),
+        }
+    }
+}
+
+/// `on_read` is told how many bytes each chunk had.
+pub fn hash_file(path: &Path, on_read: impl Fn(u64)) -> io::Result<ContentHash> {
+    let mut hasher = blake3::Hasher::new();
+    for_chunks(&mut File::open(path)?, std::convert::identity, |chunk| {
+        hasher.update(chunk);
+        on_read(chunk.len() as u64);
+        Ok(())
+    })?;
+    Ok(hasher.finalize().into())
+}
+
+pub fn mtime_nanos(metadata: &fs::Metadata) -> i64 {
+    use std::os::unix::fs::MetadataExt;
+    metadata.mtime().saturating_mul(1_000_000_000).saturating_add(metadata.mtime_nsec())
+}
+
+pub fn system_time(nanos: i64) -> SystemTime {
+    let offset = Duration::from_nanos(nanos.unsigned_abs());
+    if nanos >= 0 { UNIX_EPOCH + offset } else { UNIX_EPOCH - offset }
+}
+
+/// Copies `source` into `target`, hashing on the way. `accept` sees the result before anything is
+/// renamed into place, so a half-written or unwanted file never appears under `target`.
+pub fn copy_atomic(
+    source: &Path,
+    temporary: &Path,
+    target: &Path,
+    mtime: i64,
+    mode: Option<FileMode>,
+    on_copied: &dyn Fn(u64),
+    accept: impl FnOnce(&Copied) -> bool,
+) -> Result<Copied, CopyError> {
+    use CopyError::{Changed, Destination, Source};
+
+    let mut input = File::open(source).map_err(Source)?;
+    let guard = Temporary::create(temporary).map_err(Destination)?;
+    let permit = |bits| guard.file.set_permissions(fs::Permissions::from_mode(bits)).map_err(Destination);
+    // Private until complete, so a secret is never readable more widely than its original.
+    if mode.is_some() {
+        permit(0o600)?;
+    }
+    let mut output = &guard.file;
+    let mut hasher = blake3::Hasher::new();
+    let mut size = 0;
+    for_chunks(&mut input, Source, |chunk| {
+        hasher.update(chunk);
+        output.write_all(chunk).map_err(Destination)?;
+        size += chunk.len() as u64;
+        on_copied(chunk.len() as u64);
+        Ok(())
+    })?;
+    let copied = Copied { hash: hasher.finalize().into(), size };
+    if !accept(&copied) {
+        return Err(Changed);
+    }
+    sys::sync(&guard.file).map_err(Destination)?;
+    // Some servers refuse to set times; the manifest is what counts.
+    let _ = guard.file.set_modified(system_time(mtime));
+    if let Some(mode) = mode {
+        permit(mode.bits())?;
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(Destination)?;
+    }
+    guard.persist(target).map_err(Destination)?;
+    Ok(copied)
+}
+
+/// A file that is deleted again unless it is renamed into place.
+pub struct Temporary {
+    path: Option<PathBuf>,
+    pub file: File,
+}
+
+impl Temporary {
+    pub fn create(path: &Path) -> io::Result<Self> {
+        let file = File::options().write(true).create_new(true).open(path)?;
+        Ok(Self { path: Some(path.into()), file })
+    }
+
+    pub fn persist(mut self, target: &Path) -> io::Result<()> {
+        let Some(path) = &self.path else { return Ok(()) };
+        fs::rename(path, target)?;
+        self.path = None;
+        Ok(())
+    }
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        if let Some(path) = &self.path {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Servers keep times with less precision than APFS.
+pub fn same_time(a: i64, b: i64) -> bool {
+    a.abs_diff(b) < 1_000_000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MTIME: i64 = 1_700_000_000_000_000_000;
+
+    #[test]
+    fn a_rejected_copy_leaves_nothing_behind() {
+        let folder = tempfile::tempdir().unwrap();
+        let (source, temporary, target) =
+            (folder.path().join("source"), folder.path().join("temporary"), folder.path().join("out/target"));
+        fs::write(&source, "content").unwrap();
+        let result = copy_atomic(&source, &temporary, &target, MTIME, None, &|_| {}, |_| false);
+        assert!(matches!(result, Err(CopyError::Changed)), "{result:?}");
+        assert!(!target.exists() && !temporary.exists());
+    }
+
+    #[test]
+    fn a_missing_source_is_the_sources_fault() {
+        let folder = tempfile::tempdir().unwrap();
+        let (temporary, target) = (folder.path().join("temporary"), folder.path().join("target"));
+        let result = copy_atomic(&folder.path().join("nope"), &temporary, &target, MTIME, None, &|_| {}, |_| true);
+        assert!(matches!(result, Err(CopyError::Source(_))), "{result:?}");
+        assert!(!target.exists() && !temporary.exists());
+    }
+
+    #[test]
+    fn an_existing_target_is_replaced_whole_with_its_mode_and_time() {
+        let folder = tempfile::tempdir().unwrap();
+        let (source, temporary, target) =
+            (folder.path().join("source"), folder.path().join("temporary"), folder.path().join("target"));
+        fs::write(&source, "new").unwrap();
+        fs::write(&target, "old and much longer").unwrap();
+        let counted = std::cell::Cell::new(0);
+        let on_copied = |bytes| counted.set(counted.get() + bytes);
+        let copied =
+            copy_atomic(&source, &temporary, &target, MTIME, Some(0o640.into()), &on_copied, |_| true).unwrap();
+
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new");
+        assert_eq!((copied.size, counted.get()), (3, 3));
+        assert_eq!(copied.hash, blake3::hash(b"new").into());
+        let metadata = fs::metadata(&target).unwrap();
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o640);
+        assert!(same_time(mtime_nanos(&metadata), MTIME));
+        assert!(!temporary.exists());
+    }
+}

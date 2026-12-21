@@ -9,7 +9,7 @@ use serde::Serialize;
 use super::{Count, maintenance, report, session::Session};
 use crate::{
     domain::{pattern::Selector, refs::StoredFile, types::FileKey},
-    infra::scan::would_back_up,
+    infra::{config::Source, scan::would_back_up},
 };
 
 #[derive(Debug)]
@@ -82,11 +82,8 @@ fn still_backed_up(session: &Session, files: &BTreeSet<FileKey>) -> Vec<String> 
     let again = files
         .iter()
         .filter(|key| {
-            session
-                .config
-                .sources
-                .iter()
-                .any(|source| source.name == key.source && would_back_up(source, key.path.as_str()))
+            Source::find(&session.config.sources, &key.source)
+                .is_some_and(|source| would_back_up(source, key.path.as_str()))
         })
         .count();
     let these = if again == 1 { "1 file is" } else { &format!("{again} files are") };

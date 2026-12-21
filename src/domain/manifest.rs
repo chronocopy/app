@@ -103,3 +103,39 @@ impl Manifest {
         self.files.iter().map(|file| file.size).sum()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(source: &str, path: &str, mode: u32) -> String {
+        let hash = blake3::hash(b"x").to_hex();
+        format!(
+            r#"{{"source":{source:?},"path":{path:?},"size":1,"mtime":0,"mode":{mode},"hash":"{hash}","store":"object"}}"#
+        )
+    }
+
+    /// Manifests live on a share that other machines write to, so they are not trusted.
+    #[test]
+    fn a_tampered_manifest_cannot_name_a_place_outside_a_root() {
+        for (source, path) in [
+            ("docs", "../x"),
+            ("docs", "a/../../x"),
+            ("docs", "/etc/passwd"),
+            ("docs", "a//b"),
+            ("docs", ""),
+            ("../x", "a"),
+            ("do/cs", "a"),
+            ("", "a"),
+        ] {
+            assert!(serde_json::from_str::<FileEntry>(&entry(source, path, 0o644)).is_err(), "{source} {path}");
+        }
+        assert!(serde_json::from_str::<FileEntry>(&entry("docs", "a/..b/c", 0o644)).is_ok());
+    }
+
+    #[test]
+    fn a_tampered_manifest_cannot_ask_for_setuid() {
+        let parsed: FileEntry = serde_json::from_str(&entry("docs", "a", 0o104_755)).unwrap();
+        assert_eq!(parsed.mode.map(FileMode::bits), Some(0o755));
+    }
+}

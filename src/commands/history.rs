@@ -1,4 +1,4 @@
-//! `list`, `ls` and `versions`: reading what the snapshots hold.
+//! `snapshots`, `ls` and `versions`: reading what the snapshots hold.
 
 use std::collections::BTreeSet;
 

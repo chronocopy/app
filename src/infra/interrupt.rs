@@ -15,13 +15,18 @@ pub struct Interrupt(Arc<AtomicBool>);
 impl Interrupt {
     pub fn install() -> Result<Self> {
         let interrupt = Self::default();
-        let flag = interrupt.0.clone();
+        let handle = interrupt.clone();
         ctrlc::set_handler(move || {
-            if flag.swap(true, Ordering::SeqCst) {
+            if handle.raise() {
                 std::process::exit(130);
             }
         })?;
         Ok(interrupt)
+    }
+
+    /// What Ctrl-C does. Returns whether it had been done before.
+    pub fn raise(&self) -> bool {
+        self.0.swap(true, Ordering::SeqCst)
     }
 
     pub fn check(&self) -> Result<()> {
