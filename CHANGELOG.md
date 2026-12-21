@@ -33,6 +33,10 @@ All notable changes to chronocopy are listed here. The format follows
 
 ### Fixed
 
+- Two large files whose names differ only in case (or Unicode form), such as `Report.mov` and `report.mov`,
+  no longer overwrite each other's `current/` copy on a share that ignores case, such as Samba's default.
+  Only one of them keeps a `current/` copy; the other is stored with history, which cannot collide.
+  Copies that were overwritten earlier are reported by `check`, and `backup --rehash` copies them again.
 - A backup first confirms that every file it just stored is on the share, and writes no snapshot if one is
   missing, so a rename that the share did not keep can no longer leave a snapshot that names it.
 - After a backup was killed, every later backup stopped with "locked" until you ran it with `--break-lock`.

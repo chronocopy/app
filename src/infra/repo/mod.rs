@@ -14,14 +14,13 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use unicode_normalization::UnicodeNormalization;
 use walkdir::WalkDir;
 
 use crate::{
     domain::{
         failure::{Code, Failure},
         manifest::{FORMAT, Manifest, TOOL_VERSION},
-        refs::StoredFile,
+        refs::{self, StoredFile},
         types::{ContentHash, FileKey, HostName, RelPath, SnapshotId, SourceName},
     },
     infra::{
@@ -50,7 +49,7 @@ pub struct Found {
 /// Servers may change the case or Unicode form of a name. Comparing folded names means a file that
 /// is still referenced is never mistaken for an orphan.
 fn folded(file: &StoredFile) -> StoredFile {
-    let fold = |text: &str| text.nfc().collect::<String>().to_lowercase().nfc().collect::<String>();
+    let fold = refs::fold;
     let StoredFile::Current(host, key) = file else { return file.clone() };
     let parts = (
         HostName::parse(&fold(host.as_str())),

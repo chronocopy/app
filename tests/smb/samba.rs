@@ -23,9 +23,10 @@ const PASSWORD: &str = "test-password";
 const BOOT: Duration = Duration::from_secs(60);
 
 pub enum Storage {
-    /// Whatever disk the runner has.
+    /// A folder of the runner, which the tests can read while the server is down.
     Disk,
-    /// A tmpfs of this many KiB, which makes a full share a real `ENOSPC`.
+    /// A tmpfs of this many KiB inside the container, which makes a full share a real `ENOSPC`. It
+    /// belongs to the container, so what it holds is read with `data`, which copies it out.
     Limited(u32),
 }
 
@@ -42,10 +43,6 @@ fn succeed(command: &mut Command) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
-fn sudo(arguments: &[&str]) -> String {
-    succeed(Command::new("sudo").arg("-n").args(arguments))
-}
-
 fn docker(arguments: &[&str]) -> String {
     succeed(Command::new("docker").args(arguments))
 }
@@ -60,6 +57,7 @@ pub struct Samba {
     folder: TempDir,
     data: PathBuf,
     limited: bool,
+    copies: AtomicU32,
 }
 
 impl Samba {
@@ -72,13 +70,15 @@ impl Samba {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let name = format!("chronocopy-smb-{}-{}", process::id(), COUNTER.fetch_add(1, Ordering::Relaxed));
         // Built before anything is started, so `Drop` cleans up whatever got as far as existing.
-        let samba = Self { name, port, folder, data, limited: matches!(storage, Storage::Limited(_)) };
+        let limited = matches!(storage, Storage::Limited(_));
+        let samba = Self { name, port, folder, data, limited, copies: AtomicU32::new(0) };
         let (uid, gid) = (id("-u"), id("-g"));
 
-        if let Storage::Limited(kib) = storage {
-            let options = format!("size={kib}k,uid={uid},gid={gid},mode=0755");
-            sudo(&["mount", "-t", "tmpfs", "-o", &options, "tmpfs", &samba.data.display().to_string()]);
-        }
+        let share = match storage {
+            Storage::Disk => format!("{}:/shared", samba.data.display()),
+            Storage::Limited(kib) => format!("type=tmpfs,destination=/shared,tmpfs-size={}", u64::from(kib) * 1024),
+        };
+        let flag = if limited { "--mount" } else { "-v" };
         docker(&[
             "run",
             "-d",
@@ -96,16 +96,27 @@ impl Samba {
             &format!("UID={uid}"),
             "-e",
             &format!("GID={gid}"),
-            "-v",
-            &format!("{}:/shared", samba.data.display()),
+            flag,
+            &share,
             IMAGE,
         ]);
+        if limited {
+            // Whoever Samba runs as has to be able to write to the share.
+            docker(&["exec", &samba.name, "chmod", "0777", "/shared"]);
+        }
         samba
     }
 
-    /// What the server really holds, whatever state the client side is in.
-    pub fn data(&self) -> &Path {
-        &self.data
+    /// What the server really holds, whatever state the client side is in. For `Storage::Limited` it is a
+    /// copy made now, which is also possible while the server is paused or stopped.
+    pub fn data(&self) -> PathBuf {
+        if !self.limited {
+            return self.data.clone();
+        }
+        let copy = self.folder.path().join(format!("copy-{}", self.copies.fetch_add(1, Ordering::Relaxed)));
+        fs::create_dir(&copy).unwrap();
+        docker(&["cp", &format!("{}:/shared/.", self.name), &copy.display().to_string()]);
+        copy
     }
 
     /// Mounts the share at a folder of its own. The same `name` gives the same folder again, so a path
@@ -156,19 +167,33 @@ impl Samba {
         docker(&["unpause", &self.name]);
     }
 
-    /// Makes a `Storage::Limited` share bigger.
-    pub fn grow(&self, kib: u32) {
-        assert!(self.limited, "only a limited share can grow");
-        sudo(&["mount", "-o", &format!("remount,size={kib}k"), &self.data.display().to_string()]);
+    fn exec(&self, script: &str) -> String {
+        docker(&["exec", &self.name, "sh", "-c", script])
+    }
+
+    /// Free space on the share, in KiB, as the server sees it.
+    pub fn free_kib(&self) -> u64 {
+        let df = self.exec("df -k /shared | tail -n 1");
+        df.split_whitespace().nth(3).and_then(|free| free.parse().ok()).unwrap_or_else(|| panic!("df said: {df}"))
+    }
+
+    /// Fills the share with one file until only `kib` are left free.
+    pub fn leave_free(&self, kib: u64) {
+        let free = self.free_kib();
+        assert!(free > kib, "only {free} KiB are free, so {kib} cannot be left");
+        self.exec(&format!("dd if=/dev/zero of=/shared/filler bs=1024 count={} 2>/dev/null", free - kib));
+        assert_eq!(self.free_kib(), kib, "the filler did not leave the space that was asked for");
+    }
+
+    /// Removes the filler again.
+    pub fn make_room(&self) {
+        self.exec("rm -f /shared/filler");
     }
 }
 
 impl Drop for Samba {
     fn drop(&mut self) {
         let _ = Command::new("docker").args(["rm", "-f", &self.name]).output();
-        if self.limited {
-            let _ = Command::new("sudo").args(["-n", "umount", "-l"]).arg(&self.data).output();
-        }
     }
 }
 

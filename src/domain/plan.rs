@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     manifest::{FileEntry, Manifest, Tombstone},
+    refs::fold,
     size::LargeFiles,
     types::{FileKey, FileMode, SourceName, Store},
 };
@@ -66,13 +67,30 @@ pub struct Inputs<'a> {
     pub rehash: bool,
 }
 
+/// The `current/` file that a key is stored as, as far as a share can tell: names that a server may
+/// treat as one have the same slot.
+fn slot(key: &FileKey) -> (String, String) {
+    (fold(key.source.as_str()), fold(key.path.as_str()))
+}
+
 /// `absence` is asked about files of configured sources that the scan did not find.
 pub fn plan(inputs: Inputs, absence: impl Fn(&FileKey) -> Absence) -> Plan {
     let mut plan = Plan::default();
     let previous = inputs.previous.map(Manifest::files_by_key).unwrap_or_default();
 
+    // Who owns each `current/` file: those of the last manifest, and of the tombstones it carries.
+    // A second owner of one slot would overwrite the first, so it is stored with history instead.
+    let mut owners: BTreeMap<(String, String), FileKey> = BTreeMap::new();
+    let tombstoned = inputs.previous.iter().flat_map(|manifest| manifest.deleted.iter().map(|t| &t.file));
+    for entry in previous.values().copied().chain(tombstoned).filter(|entry| entry.store == Store::Current) {
+        owners.entry(slot(&entry.key)).or_insert_with(|| entry.key.clone());
+    }
+
     for (key, scanned) in inputs.scanned {
-        let store = inputs.large.store_for(&key.path, scanned.size);
+        let mut store = inputs.large.store_for(&key.path, scanned.size);
+        if store == Store::Current && owners.entry(slot(key)).or_insert_with(|| key.clone()) != key {
+            store = Store::Object;
+        }
         let before = previous.get(key).copied();
         let change = match before {
             None => Some(Change::Added),
@@ -208,5 +226,71 @@ mod tests {
         assert_eq!(next.deleted.len(), 1);
         assert_eq!(next.deleted[0].file.key.path.as_str(), "still-gone");
         assert_eq!(ContentHash::parse(&plan.kept[0].hash.hex()).unwrap(), plan.kept[0].hash);
+    }
+
+    fn current(key: FileKey) -> FileEntry {
+        FileEntry { store: Store::Current, ..entry(key, 500) }
+    }
+
+    /// What a plan says about the store of each file, for large files of 500 bytes.
+    fn stores(previous: Option<Manifest>, paths: &[&str]) -> Vec<(String, Store)> {
+        let scanned =
+            paths.iter().map(|path| (key("a", path), Scanned { size: 500, mtime: 1, mode: MODE.into() })).collect();
+        let configured = [SourceName::parse("a").unwrap()].into();
+        let large = LargeFiles { default_limit: 100, ..Default::default() };
+        let inputs = Inputs {
+            previous: previous.as_ref(),
+            scanned: &scanned,
+            configured: &configured,
+            large: &large,
+            rehash: false,
+        };
+        let plan = plan(inputs, |_| Absence::Deleted);
+        plan.transfers.iter().map(|t| (t.key.path.to_string(), t.store)).collect()
+    }
+
+    fn manifest(files: Vec<FileEntry>, deleted: Vec<FileEntry>) -> Manifest {
+        let tombstones = deleted.into_iter().map(|file| Tombstone { file, deleted_at: Utc::now() }).collect();
+        Manifest::new(HostName::parse("h").unwrap(), SnapshotId::at(Utc::now()), vec![], files, tombstones)
+    }
+
+    #[test]
+    fn names_that_a_share_may_fold_together_never_share_a_current_copy() {
+        use Store::{Current, Object};
+        // Both are new: the first in byte order keeps the current copy.
+        assert_eq!(
+            stores(None, &["Report.mov", "report.mov", "other.mov"]),
+            [("Report.mov".into(), Current), ("other.mov".into(), Current), ("report.mov".into(), Object)]
+        );
+        // Precomposed and decomposed "é" are one name to a server that changes the Unicode form.
+        let forms = stores(None, &["caf\u{e9}.mov", "cafe\u{301}.mov"]);
+        assert_eq!(forms.iter().filter(|(_, store)| *store == Current).count(), 1, "{forms:?}");
+
+        // The file that already has the copy keeps it, even though it sorts after the new one: only the
+        // new file is transferred, and as history.
+        let before = manifest(vec![current(key("a", "report.mov"))], vec![]);
+        assert_eq!(stores(Some(before), &["Report.mov", "report.mov"]), [("Report.mov".into(), Object)]);
+        // A deleted file's copy is kept for its tombstone, so it is not overwritten either.
+        let tombstoned = manifest(vec![], vec![current(key("a", "REPORT.MOV"))]);
+        assert_eq!(stores(Some(tombstoned), &["report.mov"]), [("report.mov".into(), Object)]);
+        // Two copies that already collided: one keeps it, and the other leaves it.
+        let collided = manifest(vec![current(key("a", "Report.mov")), current(key("a", "report.mov"))], vec![]);
+        assert_eq!(
+            stores(Some(collided), &["Report.mov", "report.mov"]),
+            [("report.mov".into(), Object)],
+            "the first keeps its copy, so only the other one is reclassified"
+        );
+    }
+
+    #[test]
+    fn the_same_path_in_another_source_does_not_collide() {
+        let scan = |source: &str| (key(source, "Report.mov"), Scanned { size: 500, mtime: 1, mode: MODE.into() });
+        let scanned = [scan("a"), scan("b")].into();
+        let configured = ["a", "b"].map(|name| SourceName::parse(name).unwrap()).into();
+        let large = LargeFiles { default_limit: 100, ..Default::default() };
+        let inputs =
+            Inputs { previous: None, scanned: &scanned, configured: &configured, large: &large, rehash: false };
+        let stores: Vec<_> = plan(inputs, |_| Absence::Deleted).transfers.iter().map(|t| t.store).collect();
+        assert_eq!(stores, [Store::Current, Store::Current]);
     }
 }

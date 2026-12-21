@@ -4,11 +4,18 @@ use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
 use serde::Serialize;
+use unicode_normalization::UnicodeNormalization;
 
 use super::{
     manifest::{FileEntry, Manifest},
     types::{ContentHash, FileKey, HostName, Store},
 };
+
+/// A name as a share may see it: servers may ignore case and change the Unicode form, so two names
+/// that fold to the same text can be one file there.
+pub fn fold(text: &str) -> String {
+    text.nfc().collect::<String>().to_lowercase().nfc().collect()
+}
 
 /// One file in the repository.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

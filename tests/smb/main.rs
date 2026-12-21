@@ -15,9 +15,7 @@ mod samba;
 use std::{
     collections::BTreeMap,
     fs,
-    io::Write,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use running::Running;
@@ -221,12 +219,13 @@ fn a_server_that_stops_answering_mid_backup_leaves_no_snapshot() {
 #[test]
 #[ignore = "needs Docker, passwordless sudo and cifs-utils: run with --ignored"]
 fn a_share_that_fills_up_stops_the_backup_cleanly() {
-    const SIZE: u32 = 24 * 1024;
-    let world = World::new(Storage::Limited(SIZE));
+    let world = World::new(Storage::Limited(64 * 1024));
     let env = &world.env;
     for n in 0..40u64 {
         env.write_bytes(&format!("docs/f{n:02}.bin"), &noise(n, 1 << 20));
     }
+    // Room for about half of the 40 MiB.
+    world.samba.leave_free(20 * 1024);
 
     let failed = env.run_json(&["backup"]).exits(1);
     assert_eq!(code(&failed), "repository", "{}{}", failed.out, failed.err);
@@ -239,9 +238,9 @@ fn a_share_that_fills_up_stops_the_backup_cleanly() {
     }
     // Free space is read through the mount, so it shows how little there is.
     let free = env.run_json(&["status"]).json()["nas"]["free_bytes"].as_u64().unwrap();
-    assert!(free < u64::from(SIZE) * 1024, "{free}");
+    assert!(free < 21 << 20, "{free}");
 
-    world.samba.grow(4 * SIZE);
+    world.samba.make_room();
     env.run(&["backup"]).exits(0);
     env.run(&["check"]).exits(0);
     restores_the_sources(env, "out");
@@ -251,24 +250,13 @@ fn a_share_that_fills_up_stops_the_backup_cleanly() {
 #[test]
 #[ignore = "needs Docker, passwordless sudo and cifs-utils: run with --ignored"]
 fn a_share_with_no_room_for_the_snapshot_keeps_the_files_and_writes_none() {
-    const PAGE: u64 = 4096;
-    let world = World::new(Storage::Limited(8 * 1024));
+    let world = World::new(Storage::Limited(64 * 1024));
     let env = &world.env;
     for n in 0..3u64 {
         env.write_bytes(&format!("docs/f{n}.bin"), &noise(n, 1 << 20));
     }
-    // Everything but the three files and the lock file is used up.
-    let df = Command::new("df").args(["-B1", "--output=avail"]).arg(world.samba.data()).output().unwrap();
-    let free: u64 = String::from_utf8_lossy(&df.stdout).lines().last().unwrap().trim().parse().unwrap();
-    let filler = world.samba.data().join("filler");
-    let mut file = fs::File::create(&filler).unwrap();
-    let mut left = free - (3 << 20) - PAGE;
-    while left > 0 {
-        let chunk = left.min(1 << 20);
-        file.write_all(&vec![0; chunk as usize]).unwrap();
-        left -= chunk;
-    }
-    file.sync_all().unwrap();
+    // Room for the three files and the 4 KiB lock file, and for nothing else.
+    world.samba.leave_free(3 * 1024 + 4);
 
     env.run_json(&["backup"]).exits(1);
     assert_eq!(objects_are_whole(&world.server().join("objects")), 3);
@@ -276,7 +264,7 @@ fn a_share_with_no_room_for_the_snapshot_keeps_the_files_and_writes_none() {
         assert_eq!(world.on_server(folder), 0, "{folder}");
     }
 
-    fs::remove_file(&filler).unwrap();
+    world.samba.make_room();
     let again = env.run_json(&["backup"]).exits(0).json();
     assert!(again["snapshot"].is_string(), "{again}");
     // The files that were stored the first time are found again, not copied again.
