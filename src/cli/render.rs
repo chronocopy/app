@@ -499,6 +499,12 @@ impl Text for EvaluateReport {
             for file in &source.files {
                 line!(out, "{:>10}  {}{}", size::format(file.size), file.path, current_mark(file.store));
             }
+            for folder in source.folders.iter().flatten() {
+                let name = folder.path.as_ref().map(|path| format!("{path}/  ")).unwrap_or_default();
+                let here = if folder.direct_only { " directly here" } else { "" };
+                let count = files(folder.total.files);
+                line!(out, "{:>10}  {name}({count}{here})", size::format(folder.total.bytes));
+            }
             line!(out, "  {}, {}", files(source.total.files), size::format(source.total.bytes));
             line!(out);
         }

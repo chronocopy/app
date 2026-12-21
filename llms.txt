@@ -14,7 +14,7 @@ Safety rules:
 - [Commands](docs/commands.md): every command and flag
 - [Config](docs/config.md): the config file and its schema
 - [JSON output](docs/json.md): the schema of every `--json` document
-- [Recipes](docs/recipes.md): restore, inspect, free space, check health
+- [Recipes](docs/recipes.md): set up, restore, inspect, free space, check health, what is not backed up, errors
 
 ## Optional
 

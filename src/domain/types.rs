@@ -6,6 +6,8 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, NaiveDateTime, SubsecRound, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::pattern::parents;
+
 /// Implements `Display`, `FromStr` and string (de)serialization through `parse`.
 macro_rules! string_type {
     ($name:ident) => {
@@ -108,6 +110,12 @@ impl RelPath {
         let safe = !s.contains('\0') && s.split('/').all(|part| !matches!(part, "" | "." | ".."));
         ensure!(safe, "unsafe relative path {s:?}");
         Ok(Self(s.into()))
+    }
+
+    /// The folder this file is counted in when folders are shown `level` deep; `None` is the source itself.
+    pub fn folder(&self, level: usize) -> Option<Self> {
+        // A leading part of a safe path is safe, so it needs no second check.
+        parents(&self.0).take(level).last().map(|folder| Self(folder.into()))
     }
 }
 
@@ -288,6 +296,16 @@ mod tests {
             assert!(RelPath::parse(bad).is_err(), "{bad}");
         }
         assert!(RelPath::parse("a/..b/c .txt").is_ok());
+    }
+
+    #[test]
+    fn folder_a_file_is_counted_in() {
+        let folder = |path, level| RelPath::parse(path).unwrap().folder(level).map(String::from);
+        assert_eq!(folder("a/b/c.txt", 0), None);
+        assert_eq!(folder("a/b/c.txt", 1).as_deref(), Some("a"));
+        assert_eq!(folder("a/b/c.txt", 2).as_deref(), Some("a/b"));
+        assert_eq!(folder("a/b/c.txt", 9).as_deref(), Some("a/b"));
+        assert_eq!(folder("c.txt", 1), None);
     }
 
     #[test]

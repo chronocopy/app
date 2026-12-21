@@ -143,7 +143,7 @@ pub fn llms_txt() -> String {
          - [Commands](docs/commands.md): every command and flag\n\
          - [Config](docs/config.md): the config file and its schema\n\
          - [JSON output](docs/json.md): the schema of every `--json` document\n\
-         - [Recipes](docs/recipes.md): restore, inspect, free space, check health\n\n\
+         - [Recipes](docs/recipes.md): set up, restore, inspect, free space, check health, what is not backed up, errors\n\n\
          ## Optional\n\n- [Full reference](llms-full.txt): all of the above in one file\n"
     )
 }

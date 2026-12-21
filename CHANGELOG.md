@@ -6,6 +6,18 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-12-22
+
+### Added
+
+- `config evaluate --level N` shows folders, `N` deep, with their file counts and sizes instead of every
+  file; `--level 0` shows only the totals. Without `--level` the list is as before.
+
+### Changed
+
+- `llm-guide`, `llms-full.txt` and the recipes now also cover the first setup, `config evaluate`, macOS
+  permissions for scheduled runs, what is not backed up and what to do about common errors.
+
 ## [0.0.8] - 2026-12-21
 
 ### Added
