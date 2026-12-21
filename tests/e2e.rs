@@ -567,6 +567,11 @@ fn schedule_install_shows_the_agent_it_would_write() {
     let stamped = env.run(&["--json", "backup", "--timestamp"]).exits(0);
     assert!(stamped.err.starts_with("--- "), "{}", stamped.err);
     stamped.json();
+
+    // An agent installed before 0.0.7 has no `--no-progress`, and its log still gets no line per file.
+    env.write("docs/a.txt", "small");
+    let logged = env.run(&["backup", "--timestamp"]).exits(0);
+    assert!(logged.err.starts_with("--- ") && logged.err.lines().count() == 1, "{}", logged.err);
 }
 
 /// `loaded` is not checked: it asks the real launchd of whoever runs the tests.

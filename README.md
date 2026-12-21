@@ -211,7 +211,7 @@ chronocopy backup
 You will see one line for every finished file along with the total percentage, while the last line
 keeps updating to show the file that is currently being processed. The progress information goes to
 stderr, which means that the final report stays exactly as it would be without it. Add `--no-progress`
-to turn it off; it is also off with `--json` and `--dry-run`.
+to turn it off; it is also off with `--json`, `--dry-run` and `backup --timestamp`.
 
 Finally, if you are curious about how much space your backup takes up, the following command compares
 the size of your folders with what is actually stored on the NAS:

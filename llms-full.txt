@@ -97,7 +97,7 @@ Options:
           Do not show the percentage and each file on stderr while it runs
 
       --timestamp
-          Print the start time on stderr first, for log files
+          Print the start time on stderr first and show no progress, for log files
 
   -h, --help
           Print help

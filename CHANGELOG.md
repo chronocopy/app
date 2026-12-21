@@ -15,6 +15,11 @@ All notable changes to chronocopy are listed here. The format follows
 
 - `backup` copies 4 files at once unless `jobs` says otherwise. Set `jobs = 1` for one at a time.
 
+### Fixed
+
+- Scheduled backups installed before 0.0.7 no longer write a line per file to the log:
+  `backup --timestamp` shows no progress.
+
 ## [0.0.7] - 2026-12-21
 
 ### Changed

@@ -224,7 +224,7 @@ Further flags: `restore --overwrite` replaces files that already exist under `--
 - The agent runs the binary that installed it: `<binary> --config <absolute path> [--no-mount] backup --timestamp --no-progress`, without a shell, so that the log does not get a line per file. The path is not resolved through symlinks.
 - The config is validated first. Nothing is mounted, and no password goes into the file.
 - `--every N` is in hours and one of 1 (default), 2, 3, 4, 6, 8, 12 or 24, so runs fall at the same times every day. It uses `StartCalendarInterval`, so a run missed during sleep starts on wake.
-- Output goes to `~/Library/Logs/chronocopy.log`. `backup --timestamp` prints the local start time first.
+- Output goes to `~/Library/Logs/chronocopy.log`. `backup --timestamp` prints the local start time first and shows no progress, so that an agent installed before 0.0.7, without `--no-progress`, keeps the log short.
 - A share that is not mounted needs no special case: the run fails, logs why and writes no snapshot.
 - Installing again or uninstalling stops a run that is in progress, which then writes no snapshot.
 - `install` and `uninstall` need macOS; `--dry-run` works anywhere.
@@ -246,7 +246,7 @@ Further flags: `restore --overwrite` replaces files that already exist under `--
 - It makes one connect attempt. An existing mount is used and stays mounted; `ps` unmounts only a share that it had to connect to itself, and only if no other run is using it.
 - A missing config or an unreachable NAS does not stop the local list: the locks are reported as not checked, with a warning and exit code 2.
 
-**Progress.** `backup`, `restore` and `check` show progress unless you pass `--no-progress`, and `--json` and `--dry-run` also turn it off. It writes to stderr: one line per finished file with the total percentage (and whether it was already stored or skipped), and, when stderr is a terminal, a live line below with files, bytes, speed and the current file’s own percentage. While several files are being copied, it shows the one that has been running longest and how many more there are. The percentage goes by bytes, or by files for `check --quick`. Reports on stdout are the same with and without it.
+**Progress.** `backup`, `restore` and `check` show progress unless you pass `--no-progress`, and `--json`, `--dry-run` and `backup --timestamp` (a run that is meant for a log file) also turn it off. It writes to stderr: one line per finished file with the total percentage (and whether it was already stored or skipped), and, when stderr is a terminal, a live line below with files, bytes, speed and the current file’s own percentage. While several files are being copied, it shows the one that has been running longest and how many more there are. The percentage goes by bytes, or by files for `check --quick`. Reports on stdout are the same with and without it.
 
 **Snapshot ids and dates.** Any number of snapshots per day is fine. Each snapshot’s id is its UTC start time to the second, e.g. `2026-12-20T14-30-00Z` (dashes instead of colons, which SMB file names do not allow), so ids are unique, sort by time and need no counter. In the rare case two runs would start in the same second, the second run waits for the next second. `snapshots` shows every snapshot with its local time, and also a short index (`~0` newest, `~1` the one before, and so on).
 
