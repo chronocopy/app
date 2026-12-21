@@ -6,6 +6,8 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-21
+
 ### Added
 
 - `jobs` in the config file sets how many files `backup` copies at the same time, from 1 to 16.
