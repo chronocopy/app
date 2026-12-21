@@ -33,6 +33,10 @@ All notable changes to chronocopy are listed here. The format follows
 
 ### Fixed
 
+- A backup to a share that ran full, hit its quota or failed while flushing could report success and
+  record a truncated file in the snapshot: the flush that reported the error was repeated, and the repeat
+  said all was well. The error now stops the run, with no snapshot, as for any other failed write. Found
+  by the new tests against a real Samba server.
 - Two large files whose names differ only in case (or Unicode form), such as `Report.mov` and `report.mov`,
   no longer overwrite each other's `current/` copy on a share that ignores case, such as Samba's default.
   Only one of them keeps a `current/` copy; the other is stored with history, which cannot collide.

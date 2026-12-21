@@ -43,12 +43,22 @@ pub fn terminal_width() -> Option<usize> {
     Some(usize::from(size.ws_col)).filter(|&columns| columns > 0)
 }
 
-/// Flushes a file to the server. SMB mounts reject the full sync that `std` asks for on macOS.
+/// Flushes a file to the server. SMB mounts reject the full sync that `std` asks for on macOS, so a
+/// refusal falls back to a plain `fsync`. A write error is different: the file system reports it once,
+/// and a second flush would succeed for data that is lost, so it is never retried.
 pub fn sync(file: &File) -> io::Result<()> {
-    file.sync_all().or_else(|_| {
-        // SAFETY: the descriptor is owned by `file`, which outlives the call.
-        check(unsafe { libc::fsync(file.as_raw_fd()) })
-    })
+    match file.sync_all() {
+        Err(error) if !lost_data(&error) => {
+            // SAFETY: the descriptor is owned by `file`, which outlives the call.
+            check(unsafe { libc::fsync(file.as_raw_fd()) })
+        }
+        result => result,
+    }
+}
+
+/// Errors that say that written data did not reach the disk, as opposed to a refused kind of flush.
+fn lost_data(error: &io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(libc::ENOSPC | libc::EDQUOT | libc::EIO | libc::EFBIG))
 }
 
 fn check(result: libc::c_int) -> io::Result<()> {
@@ -57,4 +67,20 @@ fn check(result: libc::c_int) -> io::Result<()> {
 
 fn c_path(path: &Path) -> io::Result<CString> {
     CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_failed_write_is_never_retried_by_another_flush() {
+        for errno in [libc::ENOSPC, libc::EDQUOT, libc::EIO, libc::EFBIG] {
+            assert!(lost_data(&io::Error::from_raw_os_error(errno)), "{errno}");
+        }
+        // What a share says when it does not know the full sync.
+        for errno in [libc::ENOTSUP, libc::EINVAL, libc::ENOTTY, libc::ENODEV] {
+            assert!(!lost_data(&io::Error::from_raw_os_error(errno)), "{errno}");
+        }
+    }
 }
