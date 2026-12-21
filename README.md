@@ -30,10 +30,6 @@ And at any time you can see your snapshots, and how much space your folders and 
 
 ![A terminal running chronocopy snapshots, which lists five backups, followed by chronocopy status, which compares the local folders with the repository on the NAS](assets/demo-status.svg)
 
-> **Please note that this is an early release (0.0.x).** Keep another copy of anything that you cannot
-> afford to lose, especially because connecting to an SMB share has not yet been tried against a real
-> NAS.
-
 - [Install](#install)
 - [Set up](#set-up)
 - [Every day](#every-day)
