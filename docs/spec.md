@@ -413,7 +413,7 @@ A static Astro site (TypeScript) at chronocopy.app, living in a `site/` folder o
 
 **Stack.** Rust (stable), with `clap` for the CLI, `serde` + `toml` + `serde_json` for config and manifests, `globset` for patterns, `ignore` for `.gitignore` files, `walkdir` for scanning, `blake3` for hashing, `zstd` for manifest compression, `chrono` for dates, core-foundation for the NetFS mount, ctrlc for clean Ctrl-C handling, and `anyhow` for errors. MIT licence.
 
-**CI.** GitHub Actions runs `cargo fmt --check`, `cargo clippy` and `cargo test` on macOS and Linux for every push and pull request. A separate `smb` job runs the tests in `tests/smb/` against a real Samba server (see Tests).
+**CI.** GitHub Actions runs `cargo fmt --check`, `cargo clippy` and `cargo test` on macOS and Linux for every pull request. A separate `smb` job runs the tests in `tests/smb/` against a real Samba server (see Tests).
 
 **Versions.** `version` in `Cargo.toml` is the only version number (SemVer; `0.0.0` means never released). `chronocopy --version` prints it with the commit, commit date and target, and manifests and `repo.toml` record which version wrote them. `CHANGELOG.md` follows Keep a Changelog and has a section for the current version.
 
