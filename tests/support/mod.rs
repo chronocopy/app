@@ -15,6 +15,8 @@ use tempfile::TempDir;
 
 pub struct Env {
     folder: TempDir,
+    /// A repository somewhere other than the `nas` folder, such as on a mounted share.
+    repo: Option<PathBuf>,
 }
 
 pub struct Run {
@@ -38,7 +40,16 @@ impl Run {
 impl Env {
     /// Two sources, `docs` and `dev`, and an initialised repository.
     pub fn new() -> Self {
-        let env = Self { folder: tempfile::tempdir().unwrap() };
+        Self::build(None)
+    }
+
+    /// Like `new`, with the repository at `repo` instead of in the `nas` folder.
+    pub fn on(repo: &Path) -> Self {
+        Self::build(Some(repo.into()))
+    }
+
+    fn build(repo: Option<PathBuf>) -> Self {
+        let env = Self { folder: tempfile::tempdir().unwrap(), repo };
         for folder in ["docs", "dev", "nas"] {
             fs::create_dir(env.path(folder)).unwrap();
         }
@@ -52,7 +63,7 @@ impl Env {
     }
 
     pub fn repo(&self) -> PathBuf {
-        self.path("nas/repo")
+        self.repo.clone().unwrap_or_else(|| self.path("nas/repo"))
     }
 
     pub fn configure(&self, extra: &str) {
@@ -92,15 +103,24 @@ impl Env {
         self.run_with(&self.path("config.toml"), arguments)
     }
 
-    pub fn run_with(&self, config: &Path, arguments: &[&str]) -> Run {
-        let output = Command::new(env!("CARGO_BIN_EXE_chronocopy"))
+    /// The command line of a run, for tests that need to start it and watch it.
+    pub fn command(&self, arguments: &[&str]) -> Command {
+        self.command_with(&self.path("config.toml"), arguments)
+    }
+
+    fn command_with(&self, config: &Path, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_chronocopy"));
+        command
             .arg("--config")
             .arg(config)
             .args(arguments)
             // Nothing a test runs may leave files in the real home folder.
-            .env("HOME", self.folder.path())
-            .output()
-            .unwrap();
+            .env("HOME", self.folder.path());
+        command
+    }
+
+    pub fn run_with(&self, config: &Path, arguments: &[&str]) -> Run {
+        let output = self.command_with(config, arguments).output().unwrap();
         Run {
             code: output.status.code().unwrap_or(-1),
             out: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -110,15 +130,7 @@ impl Env {
 
     /// Starts a command without waiting for it, so that a test can kill it.
     pub fn spawn(&self, arguments: &[&str]) -> Child {
-        Command::new(env!("CARGO_BIN_EXE_chronocopy"))
-            .arg("--config")
-            .arg(self.path("config.toml"))
-            .args(arguments)
-            .env("HOME", self.folder.path())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap()
+        self.command(arguments).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()
     }
 
     pub fn write_bytes(&self, relative: &str, content: &[u8]) {

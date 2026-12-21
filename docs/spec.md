@@ -400,7 +400,7 @@ A static Astro site (TypeScript) at chronocopy.app, living in a `site/` folder o
 
 **Stack.** Rust (stable), with `clap` for the CLI, `serde` + `toml` + `serde_json` for config and manifests, `globset` for patterns, `ignore` for `.gitignore` files, `walkdir` for scanning, `blake3` for hashing, `zstd` for manifest compression, `chrono` for dates, core-foundation for the NetFS mount, ctrlc for clean Ctrl-C handling, and `anyhow` for errors. MIT licence.
 
-**CI.** GitHub Actions runs `cargo fmt --check`, `cargo clippy` and `cargo test` on macOS and Linux for every push and pull request.
+**CI.** GitHub Actions runs `cargo fmt --check`, `cargo clippy` and `cargo test` on macOS and Linux for every push and pull request. A separate `smb` job runs the tests in `tests/smb/` against a real Samba server (see Tests).
 
 **Versions.** `version` in `Cargo.toml` is the only version number (SemVer; `0.0.0` means never released). `chronocopy --version` prints it with the commit, commit date and target, and manifests and `repo.toml` record which version wrote them. `CHANGELOG.md` follows Keep a Changelog and has a section for the current version.
 
@@ -450,3 +450,5 @@ Details to settle in code, so the build in Claude Code starts from the same rule
 - **Restore.** Sets each file’s modification time and permissions from the manifest; folders get default permissions. It writes only inside the `--to` folder, as `<dir>/<source>/<path>`. Filters use the same glob rules as the config patterns. Restoring in place is left out on purpose. Files restored from `current/` are counted and named in the output.
 
 **Tests.** An end-to-end test with temporary folders: back up, change and delete files, back up again, then restore the first snapshot and compare contents, plus unit tests for patterns, sizes, retention and date resolution.
+
+**Tests against a real SMB server.** `tests/smb/` runs the real binary against a Samba container, on Linux only: the share is mounted with `mount -t cifs` and configured as `repo`. The tests start, pause, kill and fill the server themselves, and look at what reached it on the server's own disk. They are `#[ignore]`d, so plain `cargo test` needs no Docker, and the `smb` CI job runs them with `--ignored`; a missing Docker, `sudo` or cifs client fails them instead of skipping them. They cover a backup and restore round trip, a lock seen from a second client, names that differ only in case, a server that goes away or stops answering mid-backup, a share that is full (also with room for the files but not the snapshot), Ctrl-C, a second Ctrl-C and `SIGKILL`. After each failure there is no snapshot, no half-written file under a real name, and the next run finishes the job. **Not covered:** the `[smb]` mount itself (NetFS, soft mount, unmount, leftover mounts) is macOS only and has no test against a real server; `tests/e2e.rs` only checks that an unreachable share fails cleanly.

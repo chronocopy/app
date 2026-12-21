@@ -254,6 +254,21 @@ cargo test
 | `CHANGELOG.md lacks ...` | The version number was raised, but no notes were written for it. | Add the missing section to `CHANGELOG.md`. |
 | `panicked at tests/...` | One of the tests has found a bug. | Compare what the test expected with what it actually received. |
 
+## Testing against a real SMB server
+
+The normal tests use a folder as the pretend NAS. The tests in `tests/smb/` use a real Samba server in a
+Docker container instead, and break it on purpose: they pull the plug in the middle of a backup, fill the
+share and press Ctrl-C. They need Linux with Docker, `sudo` without a password and `cifs-utils`, so they
+cannot run on a Mac. The `smb` job in `.github/workflows/ci.yml` runs them on every push. On a Linux
+machine that has these things, run them with:
+
+```bash
+cargo test --test smb -- --ignored --test-threads=1
+```
+
+They are skipped by plain `cargo test`. Note that they test the repository on a cifs mount, not the
+`[smb]` mount of chronocopy itself, which only works on a Mac.
+
 ## Rules that must never be broken
 
 1. Nothing on the NAS may be deleted by anything other than the `cleanup` and `purge` commands.
