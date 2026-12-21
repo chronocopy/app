@@ -1,18 +1,19 @@
 //! `snapshots`, `ls` and `versions`: reading what the snapshots hold.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Duration};
 
 use anyhow::Result;
-use chrono::{DateTime, FixedOffset, Local};
+use chrono::{DateTime, FixedOffset, Local, Utc};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{FileInfo, local_time, report, session::Session};
+use super::{FileInfo, Freshness, Report, local_time, report, session::Session};
 use crate::domain::{
     dates::DateSpec,
     history::{Event, History, Version, histories},
     manifest::Manifest,
     pattern::Selector,
+    refs::{Dedup, LiveSet},
     types::{FileKey, SnapshotId},
 };
 
@@ -33,10 +34,26 @@ pub struct ListReport {
     pub host: String,
     /// Oldest first.
     pub snapshots: Vec<SnapshotInfo>,
+    /// Every stored byte that this host's snapshots refer to, each counted once.
+    pub stored_bytes: u64,
+    pub dedup: Dedup,
+    pub freshness: Freshness,
     pub warnings: Vec<String>,
 }
 
-pub fn list(session: &Session) -> Result<ListReport> {
+impl Report for ListReport {
+    const SCHEMA: &'static str = "chronocopy.list/1";
+
+    fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    fn stale(&self) -> bool {
+        self.freshness.stale
+    }
+}
+
+pub fn list(session: &Session, now: DateTime<Utc>, max_age: Option<Duration>) -> Result<ListReport> {
     let manifests = session.repo.manifests(&session.config.host)?;
     let mut seen = BTreeSet::new();
     let snapshots = manifests
@@ -62,7 +79,15 @@ pub fn list(session: &Session) -> Result<ListReport> {
             }
         })
         .collect();
-    Ok(ListReport { host: session.config.host.to_string(), snapshots, warnings: vec![] })
+    let freshness = Freshness::of(manifests.last().map(|m| m.id.time()), now, max_age);
+    Ok(ListReport {
+        host: session.config.host.to_string(),
+        snapshots,
+        stored_bytes: LiveSet::of(&manifests).size(),
+        dedup: Dedup::of(&manifests),
+        warnings: freshness.warning().into_iter().collect(),
+        freshness,
+    })
 }
 
 /// Picks `~back` of each file. Returns the picks and what has to be said about the rest.
@@ -236,7 +261,7 @@ pub fn versions(session: &Session, options: &VersionsOptions) -> Result<Versions
     Ok(VersionsReport { files, warnings: vec![] })
 }
 
-report!(ListReport => "chronocopy.list/1", LsReport => "chronocopy.ls/1", VersionsReport => "chronocopy.versions/1");
+report!(LsReport => "chronocopy.ls/1", VersionsReport => "chronocopy.versions/1");
 
 #[cfg(test)]
 mod tests {

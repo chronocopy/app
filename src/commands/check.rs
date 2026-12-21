@@ -16,6 +16,7 @@ use super::{
 };
 use crate::{
     domain::{
+        failure::Exit,
         manifest::Manifest,
         refs::{Expected, LiveSet, StoredFile},
     },
@@ -52,13 +53,13 @@ impl Report for CheckReport {
         &self.warnings
     }
 
-    fn exit_code(&self) -> u8 {
+    fn exit_code(&self) -> Exit {
         if !(self.missing.is_empty() && self.damaged.is_empty() && self.unreadable.is_empty()) {
-            3
+            Exit::Damaged
         } else if self.warnings.is_empty() {
-            0
+            Exit::Success
         } else {
-            2
+            Exit::Warnings
         }
     }
 }

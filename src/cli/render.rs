@@ -6,7 +6,7 @@ use chrono::{DateTime, FixedOffset};
 
 use crate::{
     commands::{
-        FileInfo, Report,
+        FileInfo, Freshness, Report,
         backup::{BackupReport, FileChange},
         check::CheckReport,
         cleanup::CleanupReport,
@@ -22,7 +22,7 @@ use crate::{
         schedule::{ScheduleInstallReport, ScheduleStatusReport, ScheduleUninstallReport, Scheduler},
         status::StatusReport,
     },
-    domain::{schedule::LABEL, size, types::Store},
+    domain::{duration, schedule::LABEL, size, types::Store},
     infra::{config::default_path, repo::lock::Operation},
 };
 
@@ -70,6 +70,19 @@ fn files(count: u64) -> String {
 
 fn minute(time: &DateTime<FixedOffset>) -> String {
     time.format("%Y-%m-%d %H:%M").to_string()
+}
+
+/// `3.4x`, or `-` when nothing is stored.
+fn ratio(ratio: Option<f64>) -> String {
+    ratio.map_or_else(|| "-".into(), |ratio| format!("{ratio:.1}x"))
+}
+
+/// `3d`, or `none` for no snapshot.
+fn age(freshness: &Freshness) -> String {
+    freshness.age_seconds.map_or_else(
+        || "none".into(),
+        |seconds| duration::format(std::time::Duration::from_secs(seconds.max(0).unsigned_abs())),
+    )
 }
 
 fn current_mark(store: Store) -> &'static str {
@@ -174,7 +187,8 @@ impl Text for StatusReport {
         line!(out, "NAS  {}  (host {})", nas.repository, nas.host);
         let row = |out: &mut String, label: &str, value: String| line!(out, "  {label:<30} {value}");
         let latest = nas.latest_snapshot.map_or_else(|| "none".into(), |t| minute(&t));
-        row(&mut out, "latest snapshot", format!("{latest:<18} {}", size::format(nas.latest_bytes)));
+        let latest = format!("{latest} ({} ago)", age(&self.freshness));
+        row(&mut out, "latest snapshot", format!("{latest:<26} {}", size::format(nas.latest_bytes)));
         for (label, bytes) in [
             ("older versions (history)", nas.history_bytes),
             ("deleted files (kept)", nas.deleted_bytes),
@@ -182,11 +196,12 @@ impl Text for StatusReport {
             ("repository total", nas.total_bytes),
             ("NAS free space", nas.free_bytes),
         ] {
-            row(&mut out, label, format!("{:<18} {}", "", size::format(bytes)));
+            row(&mut out, label, format!("{:<26} {}", "", size::format(bytes)));
         }
         if let (Some(time), Some(days)) = (&nas.oldest_snapshot, nas.oldest_snapshot_age_days) {
             row(&mut out, "oldest snapshot", format!("{} ({days} days)", time.format("%Y-%m-%d")));
         }
+        row(&mut out, "dedup ratio", format!("{:<26} {}", "", ratio(nas.dedup.ratio)));
         line!(out);
         line!(out, "{}", self.scheduler.text());
         out
@@ -281,6 +296,16 @@ impl Text for ListReport {
                 size::format(s.new_bytes),
             );
         }
+        let latest = self.freshness.latest.map_or_else(|| "none".into(), |t| minute(&t));
+        line!(out);
+        line!(out, "latest snapshot  {latest} ({} ago)", age(&self.freshness));
+        line!(
+            out,
+            "stored           {} for {} of snapshots, dedup {}",
+            size::format(self.stored_bytes),
+            size::format(self.dedup.logical_bytes),
+            ratio(self.dedup.ratio),
+        );
         out
     }
 }

@@ -232,15 +232,7 @@ fn expand(path: &str) -> Result<PathBuf> {
 }
 
 fn duration(text: &str) -> Result<Duration> {
-    let split = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
-    let (number, unit) = text.split_at(split);
-    let number: u64 = number.parse().with_context(|| format!("invalid duration {text:?}"))?;
-    match unit {
-        "ms" => Ok(Duration::from_millis(number)),
-        "" | "s" => Ok(Duration::from_secs(number)),
-        "m" => Ok(Duration::from_secs(number.saturating_mul(60))),
-        _ => bail!("invalid duration {text:?}: use ms, s or m"),
-    }
+    crate::domain::duration::parse(text).map_err(anyhow::Error::msg)
 }
 
 impl Config {
@@ -408,17 +400,6 @@ mod tests {
     }
 
     #[test]
-    fn durations_take_ms_s_and_m() {
-        assert_eq!(duration("30s").unwrap(), Duration::from_secs(30));
-        assert_eq!(duration("500ms").unwrap(), Duration::from_millis(500));
-        assert_eq!(duration("2m").unwrap(), Duration::from_secs(120));
-        assert_eq!(duration("7").unwrap(), Duration::from_secs(7));
-        for bad in ["", "s", "5h", "-1", "1.5s", "10 s"] {
-            assert!(duration(bad).is_err(), "{bad:?}");
-        }
-    }
-
-    #[test]
     fn paths_are_absolute_or_start_with_the_home_folder() {
         let home = home().unwrap();
         assert_eq!(expand("~").unwrap(), home);
@@ -437,7 +418,7 @@ mod tests {
             (r#"share = "backup""#, r#"share = "back/up""#),
             (r#"share = "backup""#, r#"share = """#),
             (r#"path = "chronocopy""#, r#"path = "../x""#),
-            (r#"connect_timeout = "5s""#, r#"connect_timeout = "5h""#),
+            (r#"connect_timeout = "5s""#, r#"connect_timeout = "5w""#),
         ] {
             assert!(load(&SMB.replacen(from, to, 1)).is_err(), "{to}");
         }

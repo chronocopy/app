@@ -23,6 +23,7 @@ use crate::{
         schedule::{ScheduleInstallReport, ScheduleStatusReport, ScheduleUninstallReport},
         status::StatusReport,
     },
+    domain::failure::Exit,
     infra::config::{ConfigFile, EXAMPLE},
 };
 
@@ -36,15 +37,11 @@ const SAFETY: &str = "\
 - Without a terminal chronocopy never prompts: it exits with code 4 and names the flag to add.
 ";
 
-const EXIT_CODES: &str = "\
-| Code | Meaning |
-| --- | --- |
-| 0 | Success |
-| 1 | Error, nothing changed (bad usage, bad config, NAS unreachable, lock held) |
-| 2 | Finished with warnings (skipped files, missing source carried forward) |
-| 3 | `check` found missing or damaged data |
-| 4 | A confirmation was needed but not given |
-";
+/// The table in `llms-full.txt`, built from `Exit` so that it cannot differ from the binary.
+fn exit_codes() -> String {
+    let rows: String = Exit::ALL.iter().map(|exit| format!("| {} | {} |\n", exit.code(), exit.meaning())).collect();
+    format!("| Code | Meaning |\n| --- | --- |\n{rows}")
+}
 
 const RECIPES: &str = include_str!("../../docs/recipes.md");
 
@@ -152,8 +149,9 @@ pub fn llms_txt() -> String {
 
 pub fn llms_full() -> String {
     format!(
-        "# chronocopy: full reference\n\n> {SUMMARY}\n\n## Safety rules\n\n{SAFETY}\n## Exit codes\n\n{EXIT_CODES}\n\
+        "# chronocopy: full reference\n\n> {SUMMARY}\n\n## Safety rules\n\n{SAFETY}\n## Exit codes\n\n{}\n\
          {}\n{}\n{}{RECIPES}",
+        exit_codes(),
         commands_md(),
         config_md(),
         json_md()

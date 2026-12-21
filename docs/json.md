@@ -191,6 +191,9 @@ The `diff` command prints the same document as `backup` does, but with the schem
   "title": "StatusReport",
   "type": "object",
   "properties": {
+    "freshness": {
+      "$ref": "#/$defs/Freshness"
+    },
     "local_total": {
       "$ref": "#/$defs/Count"
     },
@@ -218,6 +221,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "local_total",
     "nas",
     "scheduler",
+    "freshness",
     "warnings"
   ],
   "$defs": {
@@ -240,9 +244,76 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "bytes"
       ]
     },
+    "Dedup": {
+      "description": "How much history files share content, over one host's snapshots. Only files that keep history count:\nlarge current-only files have none to share.\n\n`logical_bytes` is what the snapshots add up to if each were a full copy, `unique_bytes` what is stored.",
+      "type": "object",
+      "properties": {
+        "logical_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "ratio": {
+          "description": "`logical_bytes / unique_bytes`; absent when nothing is stored.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "unique_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "logical_bytes",
+        "unique_bytes"
+      ]
+    },
+    "Freshness": {
+      "description": "How old the newest snapshot is. A backup that finds nothing to change writes no snapshot, so this is the\nlast time something was written, which can be later than the last successful run.",
+      "type": "object",
+      "properties": {
+        "age_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "latest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "max_age_seconds": {
+          "description": "The `--max-age` that was asked for.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "stale": {
+          "description": "`--max-age` was given and the newest snapshot is older, or there is none.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "stale"
+      ]
+    },
     "NasStatus": {
       "type": "object",
       "properties": {
+        "dedup": {
+          "$ref": "#/$defs/Dedup"
+        },
         "deleted_bytes": {
           "type": "integer",
           "format": "uint64",
@@ -309,7 +380,8 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "deleted_bytes",
         "other_hosts_bytes",
         "total_bytes",
-        "free_bytes"
+        "free_bytes",
+        "dedup"
       ]
     },
     "Scheduler": {
@@ -654,6 +726,12 @@ The `diff` command prints the same document as `backup` does, but with the schem
   "title": "ListReport",
   "type": "object",
   "properties": {
+    "dedup": {
+      "$ref": "#/$defs/Dedup"
+    },
+    "freshness": {
+      "$ref": "#/$defs/Freshness"
+    },
     "host": {
       "type": "string"
     },
@@ -663,6 +741,12 @@ The `diff` command prints the same document as `backup` does, but with the schem
       "items": {
         "$ref": "#/$defs/SnapshotInfo"
       }
+    },
+    "stored_bytes": {
+      "description": "Every stored byte that this host's snapshots refer to, each counted once.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
     },
     "warnings": {
       "type": "array",
@@ -674,9 +758,76 @@ The `diff` command prints the same document as `backup` does, but with the schem
   "required": [
     "host",
     "snapshots",
+    "stored_bytes",
+    "dedup",
+    "freshness",
     "warnings"
   ],
   "$defs": {
+    "Dedup": {
+      "description": "How much history files share content, over one host's snapshots. Only files that keep history count:\nlarge current-only files have none to share.\n\n`logical_bytes` is what the snapshots add up to if each were a full copy, `unique_bytes` what is stored.",
+      "type": "object",
+      "properties": {
+        "logical_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "ratio": {
+          "description": "`logical_bytes / unique_bytes`; absent when nothing is stored.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "unique_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "logical_bytes",
+        "unique_bytes"
+      ]
+    },
+    "Freshness": {
+      "description": "How old the newest snapshot is. A backup that finds nothing to change writes no snapshot, so this is the\nlast time something was written, which can be later than the last successful run.",
+      "type": "object",
+      "properties": {
+        "age_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "latest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "max_age_seconds": {
+          "description": "The `--max-age` that was asked for.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "stale": {
+          "description": "`--max-age` was given and the newest snapshot is older, or there is none.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "stale"
+      ]
+    },
     "SnapshotId": {
       "type": "string"
     },

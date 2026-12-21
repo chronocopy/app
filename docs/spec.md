@@ -178,11 +178,11 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 | --- | --- |
 | `chronocopy backup` | Copies new and changed files and writes a snapshot. `--rehash` hashes every file instead of trusting size and mtime |
 | `chronocopy diff` | Dry run: added, changed, deleted and no-longer-backed-up files per source, with file counts and bytes to transfer (history vs current-only), plus warnings for missing sources. Same as `backup --dry-run` |
-| `chronocopy status` | Size overview: local size per source next to the size on the NAS, which can be larger (see below) |
+| `chronocopy status [--max-age D]` | Size overview: local size per source next to the size on the NAS, which can be larger, plus the dedup ratio (see below). `--max-age` exits 5 when the newest snapshot is older than `D` |
 | `chronocopy check` | Integrity check: re-hashes stored files and reports missing or damaged ones. `--quick` only checks that each file exists with the right size |
 | `chronocopy cleanup [--keep-days N]` | Deletes snapshots that are no longer needed to restore any date in the last N days, and tombstones of files deleted more than N days ago, then removes stored files that nothing refers to any more. Without `--keep-days` it uses `retention.keep_days`; with neither it refuses to run. `--dry-run` lists what would go and the space freed |
 | `chronocopy purge <pattern...>` | Removes matching files from every snapshot and deletes their stored data, e.g. after dropping a source from the config. Always shows the list first and asks for confirmation (see below) |
-| `chronocopy snapshots` | Lists snapshots for this host: id, time, file count, total size, new bytes |
+| `chronocopy snapshots [--max-age D]` | Lists snapshots for this host: id, time, file count, total size, new bytes; then the newest snapshot's age, the bytes stored and the dedup ratio. Reads only manifests, so it is the cheap check for monitoring. `--max-age` exits 5 when the newest snapshot is older than `D` (a duration such as `90m`, `26h` or `2d`) or there is none |
 | `chronocopy ls --date <date> [pattern...]` | Lists files as they were at a date, with the same patterns as `restore`. `--deleted` lists kept deleted files instead |
 | `chronocopy versions <pattern...>` | Shows when matching files changed: one row per version with snapshot date, change type, size, modification time and content hash (see below) |
 | `chronocopy restore (--date <date> \| --version ~N) --to <dir> [pattern...]` | Copies files as they were at a date into a local target folder. The target is required, and original local files are never overwritten. `--deleted` restores the last version of kept deleted files. `--dry-run` lists the files and total size first |
@@ -298,11 +298,16 @@ NAS  /Volumes/backup/chronocopy  (host csaba-mbp)
   repository total                              12.6 GB
   NAS free space                                 1.2 TB
   oldest snapshot           2026-09-21 (90 days)
+  dedup ratio                                    3.4x
 
 Scheduler  installed and loaded  (~/Library/LaunchAgents/com.chronocopy.backup.plist)
 ```
 
 Sizes come from the manifests: each stored file counts once, even when several snapshots or hosts share it. `--json` prints the same data for scripts.
+
+**Dedup ratio.** For this host's history files (`object` store; large current-only files keep no history and are left out): the bytes that every snapshot refers to, added up as if each snapshot were a full copy, divided by the bytes actually stored once. One snapshot with two identical files gives 2.0; no history files give no ratio. `snapshots` and `status` report it as `dedup` with `logical_bytes`, `unique_bytes` and `ratio`.
+
+**Freshness.** The newest snapshot is the last time a backup found something to write: a run that changes nothing writes no snapshot, so on a host whose files rarely change its age can exceed the time since the last successful run. `--max-age` should therefore be longer than the longest stretch without changes. Both commands report `freshness` (`latest`, `age_seconds`, `max_age_seconds`, `stale`); with `--max-age`, a stale result also prints a warning and exits 5, and without it nothing changes.
 
 ## Safety
 
@@ -337,6 +342,9 @@ chronocopy should be easy for an AI agent such as Claude to run safely: it can d
 | 2 | Finished with warnings (skipped files, missing source carried forward) |
 | 3 | `check` found missing or damaged data |
 | 4 | A confirmation was needed but not given |
+| 5 | `snapshots` or `status` was given `--max-age` and the newest snapshot is older than that, or there is none |
+
+This table is the contract: a code is never renumbered or reused, new meanings only get new numbers, and one `Exit` type in the code is the only place that lists them. When two apply, the more specific wins: 5 and 3 over 2.
 
 **Non-interactive safety.**
 

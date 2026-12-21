@@ -428,6 +428,13 @@ option in order to run. The exit code tells you how things went:
 | 2 | The command finished, but there were warnings. |
 | 3 | `check` found data that is missing or damaged. |
 | 4 | A confirmation was needed, but it was not given. |
+| 5 | `--max-age` was given and the newest snapshot is older than that, or there is none. |
+
+To watch that backups stay recent, run `chronocopy snapshots --max-age 26h` from your monitoring. It reads only
+the manifests, so it is quick, and it exits with 5 when the newest snapshot is older than that. A backup that
+finds nothing to change writes no snapshot, so choose a period longer than your longest stretch without changes.
+It also shows how much the snapshots share: the dedup ratio is what all snapshots add up to, divided by what is
+actually stored.
 
 AI agents can get the complete reference by running `chronocopy llm-guide`. The same text is also
 available in the [llms-full.txt](llms-full.txt) file, and there is a shorter index in

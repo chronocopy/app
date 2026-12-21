@@ -8,9 +8,20 @@ All notable changes to chronocopy are listed here. The format follows
 
 ### Added
 
+- `snapshots` and `status` take `--max-age`, such as `26h` or `2d`, and exit with the new code 5 when the
+  newest snapshot is older than that, or there is none. A backup that finds nothing to change writes no
+  snapshot, so choose more than your longest stretch without changes.
+- `snapshots` and `status` show how old the newest snapshot is and the dedup ratio: the bytes that all
+  snapshots refer to, divided by the bytes stored once. `--json` has them as `freshness` and `dedup`
+  (`logical_bytes`, `unique_bytes`, `ratio`), and `snapshots` also gives `stored_bytes`.
+- Exit codes are now one table in the code, shown in `llms-full.txt` and covered by a test for each number.
 - `config edit` opens the config file in `--editor`, `$VISUAL`, `$EDITOR`, or else nano, mcedit or vi, and
   checks the file when the editor closes. `config reveal` shows it in Finder, and `config path` prints
   where it is. `config init` now points to `config edit`.
+
+### Changed
+
+- Durations in the config, such as `connect_timeout`, also take `h` and `d`.
 
 ## [0.0.5] - 2026-12-21
 

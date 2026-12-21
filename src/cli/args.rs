@@ -1,10 +1,10 @@
 //! The command line. These doc comments are the help text and the command reference.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::domain::{dates::DateSpec, schedule::Every};
+use crate::domain::{dates::DateSpec, duration, schedule::Every};
 
 const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
@@ -24,6 +24,8 @@ const BACKUP_DRY_RUN: &str = "Show what would happen and change nothing; same as
 const PROGRESS: &str = "Show the percentage and each file on stderr while it runs";
 const BREAK_LOCK: &str = "Clear a lock left by a crashed run; look at `chronocopy ps` first";
 const BREAK_LOCKS: &str = "Clear locks left by crashed runs; look at `chronocopy ps` first";
+const MAX_AGE: &str = "Exit with code 5 if the newest snapshot is older than this, such as 26h or 2d. A backup that \
+finds nothing to change writes no snapshot, so use more than your longest stretch without changes";
 const EXCLUDE: &str = "Leave these out, as <source>/<glob>";
 const KEEP: &str = "Keep these, as <source>/<glob>";
 
@@ -65,7 +67,10 @@ pub enum Command {
     /// Show what the next backup would copy, without changing anything
     Diff(BackupArgs),
     /// Compare local sizes with what is on the NAS
-    Status,
+    Status {
+        #[arg(long, value_name = "DURATION", value_parser = duration::parse, help = MAX_AGE)]
+        max_age: Option<Duration>,
+    },
     /// Re-hash the stored files and report missing or damaged ones
     Check {
         /// Only check that each file exists with the right size
@@ -103,7 +108,10 @@ pub enum Command {
         break_lock: bool,
     },
     /// List the snapshots of this host
-    Snapshots,
+    Snapshots {
+        #[arg(long, value_name = "DURATION", value_parser = duration::parse, help = MAX_AGE)]
+        max_age: Option<Duration>,
+    },
     /// List files as they were at a date
     Ls {
         #[command(flatten)]
@@ -274,6 +282,7 @@ mod tests {
                 "dry_run" => &[DRY_RUN, BACKUP_DRY_RUN],
                 "progress" => &[PROGRESS],
                 "break_lock" => &[BREAK_LOCK, BREAK_LOCKS],
+                "max_age" => &[MAX_AGE],
                 _ => &[],
             }
         };

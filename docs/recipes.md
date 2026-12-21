@@ -88,6 +88,18 @@ find it in any source and any folder.
 chronocopy versions '*/**/budget.xlsx'
 ```
 
+## Check that backups are recent
+
+This exits with code 5 when the newest snapshot is older than 26 hours, or when there is none, and with 0
+otherwise. It reads only the manifests, so it is much quicker than `status`, which also scans your folders.
+A backup that finds nothing to change writes no snapshot, so use a period longer than your longest stretch
+without changes. The JSON has `freshness` and the `dedup` ratio.
+
+```bash
+chronocopy snapshots --max-age 26h --json
+echo $?
+```
+
 ## Free space on the NAS
 
 Check how much space the backup is using, then preview what a cleanup with a shorter retention period

@@ -31,7 +31,7 @@ use crate::{
         status,
     },
     domain::{
-        failure::{Code, Failure},
+        failure::{Code, Exit, Failure},
         pattern::Selector,
     },
     infra::{config::Config, config::default_path, interrupt::Interrupt},
@@ -45,14 +45,14 @@ pub fn run() -> ExitCode {
         Err(error) => return usage_error(&error, json),
     };
     let json = cli.json;
-    dispatch(cli).map_or_else(|error| show_error(&error, json), ExitCode::from)
+    dispatch(cli).map_or_else(|error| show_error(&error, json), |exit| ExitCode::from(exit.code()))
 }
 
 /// `clap` would exit with 2, which here means "finished with warnings".
 fn usage_error(error: &clap::Error, json: bool) -> ExitCode {
     if !error.use_stderr() {
         print(&error.render().to_string());
-        return ExitCode::SUCCESS;
+        return ExitCode::from(Exit::Success.code());
     }
     if json {
         let message = error.render().to_string();
@@ -61,7 +61,7 @@ fn usage_error(error: &clap::Error, json: bool) -> ExitCode {
     } else {
         eprint!("{}", error.render());
     }
-    ExitCode::from(1)
+    ExitCode::from(Exit::Error.code())
 }
 
 #[derive(Serialize)]
@@ -91,7 +91,7 @@ fn show_error(error: &anyhow::Error, json: bool) -> ExitCode {
     } else {
         eprintln!("error: {}", render::safe(&failure.to_string()));
     }
-    ExitCode::from(if failure.code == Code::ConfirmationRequired { 4 } else { 1 })
+    ExitCode::from(failure.code.exit().code())
 }
 
 fn print(text: &str) {
@@ -113,7 +113,7 @@ struct Document<'a, T: Serialize> {
     report: &'a T,
 }
 
-fn emit(report: &impl Text, json: bool) -> u8 {
+fn emit(report: &impl Text, json: bool) -> Exit {
     if json {
         print_json(&Document { schema: report.schema(), report });
     } else {
@@ -157,10 +157,10 @@ fn warn_line(warning: &str) {
     eprintln!("warning: {}", render::safe(warning));
 }
 
-fn help(all: bool, path: &[String]) -> Result<u8> {
+fn help(all: bool, path: &[String]) -> Result<Exit> {
     if all {
         print(&docs::all_help());
-        return Ok(0);
+        return Ok(Exit::Success);
     }
     let mut command = Cli::command();
     command.build();
@@ -172,19 +172,19 @@ fn help(all: bool, path: &[String]) -> Result<u8> {
         found = next;
     }
     print(&found.render_long_help().to_string());
-    Ok(0)
+    Ok(Exit::Success)
 }
 
 fn backup_options(args: &BackupArgs, dry_run: bool, break_lock: bool, now: DateTime<Utc>) -> backup::Options {
     backup::Options { dry_run, rehash: args.rehash, strict: args.strict, break_lock, now }
 }
 
-fn dispatch(cli: Cli) -> Result<u8> {
+fn dispatch(cli: Cli) -> Result<Exit> {
     let Cli { config, no_mount, json, command } = cli;
     match &command {
         Command::LlmGuide => {
             print(&docs::llms_full());
-            return Ok(0);
+            return Ok(Exit::Success);
         }
         Command::Help { all, command } => return help(*all, command),
         _ => {}
@@ -210,7 +210,7 @@ fn dispatch(cli: Cli) -> Result<u8> {
 }
 
 /// The commands that run before a config is loaded, or without one: there may be none yet.
-fn without_repository(command: &Command, path: &Path, no_mount: bool, json: bool) -> Option<Result<u8>> {
+fn without_repository(command: &Command, path: &Path, no_mount: bool, json: bool) -> Option<Result<Exit>> {
     Some(match command {
         Command::Config(ConfigCommand::Init) => config_init::run(path).map(|report| emit(&report, json)),
         Command::Config(ConfigCommand::Path) => config_open::path(path).map(|report| emit(&report, json)),
@@ -231,7 +231,7 @@ fn without_repository(command: &Command, path: &Path, no_mount: bool, json: bool
     })
 }
 
-fn with_repository(command: Command, context: Context, path: &Path, json: bool) -> Result<u8> {
+fn with_repository(command: Command, context: Context, path: &Path, json: bool) -> Result<Exit> {
     let now = Utc::now();
     Ok(match command {
         Command::Backup { dry_run, options, break_lock, progress, .. } => {
@@ -243,7 +243,7 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             let options = backup_options(&options, true, false, now);
             emit(&context.with_session(|s| backup::run(s, options))?, json)
         }
-        Command::Status => emit(&context.with_session(|s| status::run(s, now))?, json),
+        Command::Status { max_age } => emit(&context.with_session(|s| status::run(s, now, max_age))?, json),
         Command::Check { quick, progress } => {
             emit(&context.showing_progress(progress).with_session(|s| check::run(s, quick))?, json)
         }
@@ -257,7 +257,7 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             let report = context.with_session(|s| purge::run(s, options, |preview| confirm::purge(preview, yes)))?;
             emit(&report, json)
         }
-        Command::Snapshots => emit(&context.with_session(history::list)?, json),
+        Command::Snapshots { max_age } => emit(&context.with_session(|s| history::list(s, now, max_age))?, json),
         Command::Ls { state, files } => {
             let selector = Selector::new(&files.patterns, &files.exclude)?;
             let options =
@@ -297,6 +297,6 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
         | Command::Config(
             ConfigCommand::Init | ConfigCommand::Path | ConfigCommand::Edit { .. } | ConfigCommand::Reveal,
         )
-        | Command::Schedule(ScheduleCommand::Uninstall | ScheduleCommand::Status) => 0,
+        | Command::Schedule(ScheduleCommand::Uninstall | ScheduleCommand::Status) => Exit::Success,
     })
 }

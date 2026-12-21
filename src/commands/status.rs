@@ -1,16 +1,22 @@
 //! `status`: how much is here, and how much is on the NAS. Read from manifests, without walking it.
 
+use std::time::Duration;
+
 use anyhow::Result;
 use chrono::{DateTime, FixedOffset, Utc};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{
-    Count, local_time, report,
+    Count, Freshness, Report, local_time,
     schedule::{self, Scheduler},
     session::Session,
 };
-use crate::domain::{manifest::Manifest, plan::Change, refs::LiveSet};
+use crate::domain::{
+    manifest::Manifest,
+    plan::Change,
+    refs::{Dedup, LiveSet},
+};
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SourceStatus {
@@ -35,6 +41,7 @@ pub struct NasStatus {
     pub free_bytes: u64,
     pub oldest_snapshot: Option<DateTime<FixedOffset>>,
     pub oldest_snapshot_age_days: Option<i64>,
+    pub dedup: Dedup,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -43,12 +50,23 @@ pub struct StatusReport {
     pub local_total: Count,
     pub nas: NasStatus,
     pub scheduler: Scheduler,
+    pub freshness: Freshness,
     pub warnings: Vec<String>,
 }
 
-report!(StatusReport => "chronocopy.status/1");
+impl Report for StatusReport {
+    const SCHEMA: &'static str = "chronocopy.status/1";
 
-pub fn run(session: &Session, now: DateTime<Utc>) -> Result<StatusReport> {
+    fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    fn stale(&self) -> bool {
+        self.freshness.stale
+    }
+}
+
+pub fn run(session: &Session, now: DateTime<Utc>, max_age: Option<Duration>) -> Result<StatusReport> {
     let Session { repo, config, .. } = session;
     let previous = repo.inventory(&config.host)?;
     let (scan, plan) = session.compare(previous.as_ref(), false);
@@ -96,15 +114,19 @@ pub fn run(session: &Session, now: DateTime<Utc>) -> Result<StatusReport> {
         free_bytes: repo.free_space()?,
         oldest_snapshot: oldest.map(local_time),
         oldest_snapshot_age_days: oldest.map(|time| (now - time).num_days()),
+        dedup: Dedup::of(&mine),
     };
+    let freshness = Freshness::of(mine.last().map(|m| m.id.time()), now, max_age);
     let (scheduler, warning) = schedule::scheduler()?;
     let mut warnings = scan.warnings;
     warnings.extend(warning);
+    warnings.extend(freshness.warning());
     Ok(StatusReport {
         local_total: Count { files: scan.files.len() as u64, bytes: scan.files.values().map(|f| f.size).sum() },
         sources,
         nas,
         scheduler,
+        freshness,
         warnings,
     })
 }

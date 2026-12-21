@@ -18,11 +18,17 @@ pub mod schedule;
 pub mod session;
 pub mod status;
 
-use chrono::{DateTime, FixedOffset, Local, Utc};
+use std::time::Duration;
+
+use chrono::{DateTime, FixedOffset, Local, TimeDelta, Utc};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::domain::types::{FileKey, Store};
+use crate::domain::{
+    duration,
+    failure::Exit,
+    types::{FileKey, Store},
+};
 
 /// The result of a command: printed as text or as one JSON document.
 pub trait Report: Serialize + JsonSchema {
@@ -35,8 +41,19 @@ pub trait Report: Serialize + JsonSchema {
 
     fn warnings(&self) -> &[String];
 
-    fn exit_code(&self) -> u8 {
-        if self.warnings().is_empty() { 0 } else { 2 }
+    /// Whether `--max-age` found the newest snapshot too old. Only `snapshots` and `status` can say so.
+    fn stale(&self) -> bool {
+        false
+    }
+
+    fn exit_code(&self) -> Exit {
+        if self.stale() {
+            Exit::Stale
+        } else if self.warnings().is_empty() {
+            Exit::Success
+        } else {
+            Exit::Warnings
+        }
     }
 }
 
@@ -103,5 +120,62 @@ impl FromIterator<u64> for Count {
         let mut count = Self::default();
         sizes.into_iter().for_each(|size| count.add(size));
         count
+    }
+}
+
+/// How old the newest snapshot is. A backup that finds nothing to change writes no snapshot, so this is the
+/// last time something was written, which can be later than the last successful run.
+#[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
+pub struct Freshness {
+    pub latest: Option<DateTime<FixedOffset>>,
+    pub age_seconds: Option<i64>,
+    /// The `--max-age` that was asked for.
+    pub max_age_seconds: Option<u64>,
+    /// `--max-age` was given and the newest snapshot is older, or there is none.
+    pub stale: bool,
+}
+
+impl Freshness {
+    pub fn of(latest: Option<DateTime<Utc>>, now: DateTime<Utc>, max_age: Option<Duration>) -> Self {
+        let age = latest.map(|time| now - time);
+        let stale =
+            max_age.is_some_and(|max| age.is_none_or(|age| TimeDelta::from_std(max).is_ok_and(|max| age > max)));
+        Self {
+            latest: latest.map(local_time),
+            age_seconds: age.map(|age| age.num_seconds()),
+            max_age_seconds: max_age.map(|max| max.as_secs()),
+            stale,
+        }
+    }
+
+    /// What to tell a person who sees exit code 5.
+    pub fn warning(&self) -> Option<String> {
+        let max = self.max_age_seconds?;
+        self.stale.then(|| match self.age_seconds {
+            Some(age) => format!(
+                "the newest snapshot is {} old, older than --max-age {}",
+                duration::format(Duration::from_secs(age.max(0) as u64)),
+                duration::exact(Duration::from_secs(max)),
+            ),
+            None => "there are no snapshots yet".into(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn freshness_is_stale_only_beyond_the_limit() {
+        let now = Utc::now();
+        let hour = Duration::from_secs(3600);
+        let at = |seconds| Some(now - TimeDelta::seconds(seconds));
+        assert!(!Freshness::of(at(60), now, Some(hour)).stale);
+        assert!(!Freshness::of(at(3600), now, Some(hour)).stale, "exactly at the limit");
+        assert!(Freshness::of(at(3601), now, Some(hour)).stale);
+        assert!(Freshness::of(None, now, Some(hour)).stale, "no snapshot at all");
+        assert!(!Freshness::of(at(999_999), now, None).stale, "no limit, no verdict");
+        assert!(!Freshness::of(None, now, None).stale);
     }
 }

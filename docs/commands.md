@@ -119,6 +119,9 @@ Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
+      --max-age <DURATION>
+          Exit with code 5 if the newest snapshot is older than this, such as 26h or 2d. A backup that finds nothing to change writes no snapshot, so use more than your longest stretch without changes
+
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
@@ -236,6 +239,9 @@ Usage: chronocopy snapshots [OPTIONS]
 Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
+
+      --max-age <DURATION>
+          Exit with code 5 if the newest snapshot is older than this, such as 26h or 2d. A backup that finds nothing to change writes no snapshot, so use more than your longest stretch without changes
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
