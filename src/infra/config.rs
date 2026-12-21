@@ -119,6 +119,9 @@ pub struct SmbFile {
     pub connect_timeout: Option<String>,
     /// Default: 3.
     pub retries: Option<u32>,
+    /// Print connect and disconnect lines on stderr (default: false).
+    #[serde(default)]
+    pub verbose: bool,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -165,6 +168,7 @@ pub struct Smb {
     pub mount_point: PathBuf,
     pub connect_timeout: Duration,
     pub retries: u32,
+    pub verbose: bool,
 }
 
 #[derive(Debug)]
@@ -322,6 +326,7 @@ impl Smb {
             mount_point,
             connect_timeout: duration(file.connect_timeout.as_deref().unwrap_or("30s"))?,
             retries: file.retries.unwrap_or(3),
+            verbose: file.verbose,
         })
     }
 }
@@ -380,7 +385,15 @@ mod tests {
         let Location::Smb(smb) = config.location else { panic!("expected smb") };
         assert!(smb.mount_point.ends_with(".chronocopy/mnt/backup"));
         assert_eq!(smb.connect_timeout, Duration::from_secs(5));
+        assert!(!smb.verbose, "quiet by default");
         assert!(!format!("{smb:?}").contains("s3cret"));
+    }
+
+    #[test]
+    fn smb_verbose_is_read() {
+        let config = load(&SMB.replacen(r#"connect_timeout = "5s""#, "verbose = true", 1)).unwrap();
+        let Location::Smb(smb) = config.location else { panic!("expected smb") };
+        assert!(smb.verbose);
     }
 
     #[test]

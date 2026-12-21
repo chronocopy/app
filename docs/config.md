@@ -42,6 +42,7 @@ keep_days = 90            # default for `cleanup`
 # path = "chronocopy"                # folder inside the share
 # connect_timeout = "30s"
 # retries = 3
+# verbose = false                    # true: print connect and disconnect lines on stderr
 ```
 
 ## Schema
@@ -182,6 +183,11 @@ keep_days = 90            # default for `cleanup`
         },
         "user": {
           "type": "string"
+        },
+        "verbose": {
+          "description": "Print connect and disconnect lines on stderr (default: false).",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false,

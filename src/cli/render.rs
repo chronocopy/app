@@ -1,6 +1,6 @@
 //! The text form of each report.
 
-use std::fmt::Write;
+use std::{fmt::Write, time::Duration};
 
 use chrono::{DateTime, FixedOffset};
 
@@ -30,7 +30,11 @@ use crate::{
         size,
         types::Store,
     },
-    infra::{config::default_path, repo::lock::Operation},
+    infra::{
+        config::default_path,
+        mount::{How, Notice, Why},
+        repo::lock::Operation,
+    },
 };
 
 pub trait Text: Report {
@@ -46,6 +50,33 @@ macro_rules! line {
     ($out:expr, $($arg:tt)*) => {
         { let _ = writeln!($out, "{}", safe(&format!($($arg)*))); }
     };
+}
+
+/// One step of the connection to the share, as the line that `verbose = true` prints after the time.
+pub(super) fn notice(notice: &Notice) -> String {
+    let secs = |took: &Duration| format!("{:.1}s", took.as_secs_f32());
+    match notice {
+        Notice::Connecting(address) => format!("connecting to {address}"),
+        Notice::Retry { attempt, error, pause } => {
+            format!("attempt {attempt} failed ({error}), retrying in {}s", pause.as_secs())
+        }
+        Notice::Connected { point, took, how: How::Existing } => {
+            format!("already mounted at {}, using it (found in {})", point.display(), secs(took))
+        }
+        Notice::Connected { point, took, how: How::Mounted(attempt) } => {
+            format!("connected in {}, attempt {attempt}, at {}", secs(took), point.display())
+        }
+        Notice::Disconnecting => "disconnecting".into(),
+        Notice::Disconnected { took } => format!("disconnected in {}", secs(took)),
+        Notice::Kept { point, why } => {
+            let why = match why {
+                Why::NoMount => "--no-mount",
+                Why::NotOurs => "not mounted by chronocopy",
+                Why::InUse => "another run is using it",
+            };
+            format!("left mounted at {} ({why})", point.display())
+        }
+    }
 }
 
 /// A name or message with control characters shown as `?`, so that a file name cannot move the

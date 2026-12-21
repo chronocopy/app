@@ -701,6 +701,28 @@ fn an_unreachable_share_fails_cleanly_without_showing_the_password() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn smb_verbose_prints_the_connection_on_stderr_only() {
+    let env = Env::new();
+    for verbose in [true, false] {
+        let smb = format!(
+            "[smb]\nhost = \"127.0.0.1:1\"\nshare = \"backup\"\nuser = \"tester\"\npassword = \"not-a-real-pw\"\n\
+             mount_point = {:?}\nconnect_timeout = \"5s\"\nretries = 0\nverbose = {verbose}\n",
+            env.to("mnt")
+        );
+        env.configure(&smb);
+        let text = env.read("config.toml");
+        let without_repo: Vec<_> = text.lines().filter(|line| !line.starts_with("repo =")).collect();
+        env.write("config.toml", &without_repo.join("\n"));
+
+        let run = env.run(&["--json", "backup"]).exits(1);
+        assert_eq!(run.json()["code"], "unreachable", "{}{}", run.out, run.err);
+        assert_eq!(run.err.contains("smb: connecting to smb://tester@127.0.0.1:1/backup"), verbose, "{}", run.err);
+        assert!(!run.out.contains(" smb: ") && !format!("{}{}", run.out, run.err).contains("not-a-real-pw"));
+    }
+}
+
 #[test]
 fn config_edit_opens_the_file_and_checks_it_afterwards() {
     let env = Env::new();

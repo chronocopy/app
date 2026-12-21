@@ -1,6 +1,9 @@
 //! What every command that needs the repository starts with: connect, open, and finally disconnect.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use anyhow::Result;
 
@@ -13,11 +16,19 @@ use crate::{
     infra::{
         config::{Config, Location},
         interrupt::Interrupt,
-        mount::{self, Connection},
+        mount::{self, Connection, Notice, Notify},
         repo::Repo,
         scan::{self, Scan},
     },
 };
+
+/// Who is told what the connection does. Shared, because it is used again when the session closes.
+pub type Notifier = Rc<dyn Fn(&Notice)>;
+
+/// Tells nobody.
+pub fn quiet() -> Notifier {
+    Rc::new(|_| {})
+}
 
 /// Access to the folder that holds, or will hold, the repository.
 #[derive(Debug)]
@@ -27,11 +38,11 @@ pub struct Link {
 }
 
 impl Link {
-    pub fn open(config: &Config, no_mount: bool, interrupt: &Interrupt) -> Result<Self> {
+    pub fn open(config: &Config, no_mount: bool, interrupt: &Interrupt, notify: Notify) -> Result<Self> {
         Ok(match &config.location {
             Location::Path(root) => Self { root: root.clone(), connection: None },
             Location::Smb(smb) => {
-                let connection = mount::connect(smb, no_mount, interrupt)?;
+                let connection = mount::connect(smb, no_mount, interrupt, notify)?;
                 let root = match &smb.path {
                     Some(path) => connection.path().join(path.as_str()),
                     None => connection.path().into(),
@@ -46,8 +57,8 @@ impl Link {
     }
 
     /// Disconnects, and returns a warning if that did not work.
-    pub fn close(self) -> Option<String> {
-        self.connection.and_then(Connection::disconnect)
+    pub fn close(self, notify: Notify) -> Option<String> {
+        self.connection.and_then(|connection| connection.disconnect(notify))
     }
 }
 
@@ -61,16 +72,16 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn open(config: Config, no_mount: bool, interrupt: Interrupt) -> Result<Self> {
-        let link = Link::open(&config, no_mount, &interrupt)?;
+    pub fn open(config: Config, no_mount: bool, interrupt: Interrupt, notify: Notify) -> Result<Self> {
+        let link = Link::open(&config, no_mount, &interrupt, notify)?;
         interrupt.check()?;
         let repo = Repo::open(&link.root)?;
         Ok(Self { config, repo, interrupt, progress: Progress::default(), link })
     }
 
-    pub fn close(self) -> Option<String> {
+    pub fn close(self, notify: Notify) -> Option<String> {
         self.progress.emit(Event::End);
-        self.link.close()
+        self.link.close(notify)
     }
 
     /// Scans the sources and compares them with the last backup.

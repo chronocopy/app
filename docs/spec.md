@@ -155,6 +155,7 @@ path = "chronocopy"                # folder inside the share that holds the repo
 # mount_point = "~/.chronocopy/mnt/backup"   # default; private, hidden from Finder
 connect_timeout = "30s"
 retries = 3
+verbose = false                    # true: print connect and disconnect lines on stderr
 ```
 
 Set either `repo` (a path that is already mounted, chronocopy never mounts or unmounts it) or `[smb]`, not both. `--no-mount` on any command uses an existing mount of the same share instead of connecting.
@@ -176,6 +177,7 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 - **Timeouts and retry.** Connecting gives up after `connect_timeout` and retries `retries` times with growing pauses (2 s, 5 s, 10 s). The soft mount makes file operations fail instead of hanging when the NAS drops off; a failed copy is retried once, then the run stops cleanly without writing a snapshot.
 - **Password hygiene.** If the config file holds a password and its permissions are wider than `0600`, every command prints a warning with the `chmod 600` fix. The password is never printed: `config check` shows it as `********`, and errors and logs show `smb://csaba@nas.local/backup`, never the password.
 - **Mount point.** Defaults to `~/.chronocopy/mnt/<share>`, created with mode `0700`, so the share does not appear in `/Volumes` or the Finder sidebar while a backup runs.
+- **Connection log.** With `verbose = true` in `[smb]`, every command that connects prints one line per step on stderr, each starting with the local time: `smb: connecting to smb://csaba@nas.local/backup`, `smb: attempt 1 failed (<reason>), retrying in 2s`, `smb: connected in 7.1s, attempt 2, at <mount point>` (or `smb: already mounted at <mount point>, using it`), and at the end `smb: disconnecting` and `smb: disconnected in 0.4s`, or `smb: left mounted at <mount point> (<why>)` when another run still uses the share, the mount is not chronocopy's own, or `--no-mount` was given. Stdout is never touched, so `--json` still prints one document, and the lines reach the log of scheduled runs. They never contain the password. A share that fails to unmount is still reported by the usual `warning:` line.
 - **Test.** `chronocopy config check --connect` mounts, checks that `repo.toml` is readable and writable, and unmounts.
 - **Later: Keychain.** Stage 2 can add `password_source = "keychain"`, reading the password from the macOS Keychain so the config holds no secret. The plain-text `password` stays supported.
 

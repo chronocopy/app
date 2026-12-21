@@ -6,6 +6,12 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `verbose = true` in `[smb]` prints what the connection does on stderr, with the time of each step:
+  connecting, retries, how long connecting took, and the disconnect, or why the share was left mounted.
+  Stdout and `--json` are unchanged.
+
 ## [0.0.6] - 2026-12-21
 
 ### Added

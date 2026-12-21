@@ -151,7 +151,7 @@ impl Env {
     /// For tests that need to choose "now", which the command line cannot.
     pub fn session(&self) -> Session {
         let config = Config::load(&self.path("config.toml")).unwrap();
-        Session::open(config, false, Interrupt::default()).unwrap()
+        Session::open(config, false, Interrupt::default(), &|_| {}).unwrap()
     }
 
     /// Number of files below a folder of the repository.
