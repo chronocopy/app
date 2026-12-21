@@ -6,6 +6,8 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-21
+
 ### Changed
 
 - `list` is now `snapshots`, and `init` is now `repo init`, so that `list` no longer sits beside `ls` with

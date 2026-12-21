@@ -16,6 +16,20 @@ on your NAS, and later lets you bring back any file exactly as it was on an earl
 The files on the NAS remain plain files. chronocopy does not encrypt them and does not wrap their
 content in a private format of its own, so you are never locked out of your own data.
 
+Here is what it looks like in practice. First you ask what the next backup would do, and then you let it
+run:
+
+![A terminal running chronocopy diff, which lists the new and changed files, followed by chronocopy backup --progress, which copies them and writes a snapshot](assets/demo-backup.svg)
+
+Later you can look at the versions of a file and bring back the one before the newest, into a folder of
+your choice:
+
+![A terminal running chronocopy versions on docs/budget.xlsx, followed by chronocopy restore --version '~1', which puts the earlier version into ~/Restore](assets/demo-restore.svg)
+
+And at any time you can see your snapshots, and how much space your folders and the NAS are using:
+
+![A terminal running chronocopy snapshots, which lists five backups, followed by chronocopy status, which compares the local folders with the repository on the NAS](assets/demo-status.svg)
+
 > **Please note that this is an early release (0.0.x).** Keep another copy of anything that you cannot
 > afford to lose, especially because connecting to an SMB share has not yet been tried against a real
 > NAS.
@@ -272,6 +286,10 @@ put patterns in quotes, so that your shell does not try to expand them itself.
 | See which files have been deleted | `chronocopy ls --deleted` |
 | Bring deleted files back | `chronocopy restore --deleted --to ~/Restore 'docs/old'` |
 | Restore absolutely everything | `chronocopy restore --date latest --to ~/Restore` |
+
+For example, this is how you find a file that you deleted from your Mac and bring back its folder:
+
+![A terminal running chronocopy ls --deleted, which lists three deleted files that are still kept on the NAS, followed by chronocopy restore --deleted for the folder docs/slides](assets/demo-deleted.svg)
 
 If you are not sure how much a restore is going to bring back, add `--dry-run` first and chronocopy
 will show you the list of files and their total size without writing anything.

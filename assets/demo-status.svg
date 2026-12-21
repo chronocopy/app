@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="723" height="558" viewBox="0 0 723 558" role="img" aria-labelledby="t d">
+<title id="t">chronocopy snapshots, then status</title>
+<desc id="d">A terminal session: chronocopy snapshots lists the backups made on this Mac, and chronocopy status compares the size of the local folders with what is stored on the NAS.</desc>
+<style>
+text{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace;white-space:pre}
+.o{fill:#F4F1EA}.c{fill:#F4F1EA;font-weight:600}.p{fill:#F0A43A}.t{fill:#9AA0AA;font-size:12px}
+.a{animation-duration:12.545s;animation-iteration-count:infinite;animation-timing-function:step-end}
+.blink{animation:blink 1.1s step-end infinite}
+@keyframes blink{50%{opacity:0}}
+@keyframes m0{0%,6.776%{transform:translateX(0);animation-timing-function:steps(20,start)}12.356%,100%{transform:translateX(156px)}}
+@keyframes c0{0%{opacity:0}4.783%{opacity:1}15.943%{opacity:0}}
+@keyframes r0{0%{opacity:0}4.783%{opacity:1}}
+@keyframes r1{0%{opacity:0}15.943%{opacity:1}}
+@keyframes r2{0%{opacity:0}16.341%{opacity:1}}
+@keyframes r3{0%{opacity:0}16.74%{opacity:1}}
+@keyframes r4{0%{opacity:0}17.138%{opacity:1}}
+@keyframes r5{0%{opacity:0}17.537%{opacity:1}}
+@keyframes r6{0%{opacity:0}17.935%{opacity:1}}
+@keyframes m7{0%,29.095%{transform:translateX(0);animation-timing-function:steps(17,start)}33.838%,100%{transform:translateX(132.6px)}}
+@keyframes c7{0%{opacity:0}27.102%{opacity:1}37.425%{opacity:0}}
+@keyframes r7{0%{opacity:0}27.102%{opacity:1}}
+@keyframes r8{0%{opacity:0}37.425%{opacity:1}}
+@keyframes r9{0%{opacity:0}37.824%{opacity:1}}
+@keyframes r10{0%{opacity:0}38.222%{opacity:1}}
+@keyframes r11{0%{opacity:0}38.621%{opacity:1}}
+@keyframes r13{0%{opacity:0}39.418%{opacity:1}}
+@keyframes r14{0%{opacity:0}39.817%{opacity:1}}
+@keyframes r15{0%{opacity:0}40.215%{opacity:1}}
+@keyframes r16{0%{opacity:0}40.614%{opacity:1}}
+@keyframes r17{0%{opacity:0}41.012%{opacity:1}}
+@keyframes r18{0%{opacity:0}41.411%{opacity:1}}
+@keyframes r19{0%{opacity:0}41.809%{opacity:1}}
+@keyframes r20{0%{opacity:0}42.208%{opacity:1}}
+@keyframes r22{0%{opacity:0}43.005%{opacity:1}}
+@keyframes r23{0%{opacity:0}52.172%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.a,.blink{animation:none!important}}
+</style>
+<rect width="723" height="558" rx="10" fill="#16191F"/>
+<rect x=".5" y=".5" width="722" height="557" rx="10" fill="none" stroke="#2C323C"/>
+<circle cx="20" cy="19" r="6" fill="#FF5F57"/><circle cx="40" cy="19" r="6" fill="#FEBC2E"/><circle cx="60" cy="19" r="6" fill="#28C840"/>
+<text x="361.5" y="23" class="t" text-anchor="middle">my-mac — zsh</text>
+<g class="a" style="animation-name:r0">
+<text x="22" y="74" class="p" textLength="15.6" xml:space="preserve">$ </text>
+<text x="37.6" y="74" class="c" textLength="156" xml:space="preserve">chronocopy snapshots</text>
+<g class="a" style="transform:translateX(156px);animation-name:m0"><rect x="37.6" y="62" width="160" height="18" fill="#16191F"/>
+<rect class="a" x="37.6" y="63" width="7.8" height="16" fill="#F0A43A" style="opacity:0;animation-name:c0"/></g>
+</g>
+<text x="22" y="94" class="o a" textLength="600.6" xml:space="preserve" style="animation-name:r1">      snapshot              local time            files       size        new</text>
+<text x="22" y="114" class="o a" textLength="600.6" xml:space="preserve" style="animation-name:r2">~4    2026-12-17T08-12-40Z  2026-12-17 09:12     48,031    42.9 GB    42.9 GB</text>
+<text x="22" y="134" class="o a" textLength="600.6" xml:space="preserve" style="animation-name:r3">~3    2026-12-18T16-02-11Z  2026-12-18 17:02     48,512    43.4 GB     2.1 GB</text>
+<text x="22" y="154" class="o a" textLength="600.6" xml:space="preserve" style="animation-name:r4">~2    2026-12-19T08-31-55Z  2026-12-19 09:31     49,102    43.8 GB     3.2 GB</text>
+<text x="22" y="174" class="o a" textLength="600.6" xml:space="preserve" style="animation-name:r5">~1    2026-12-20T17-20-37Z  2026-12-20 18:20     49,874    44.1 GB     6.4 GB</text>
+<text x="22" y="194" class="o a" textLength="600.6" xml:space="preserve" style="animation-name:r6">~0    2026-12-21T09-14-02Z  2026-12-21 10:14     50,096    44.1 GB     3.8 MB</text>
+<g class="a" style="animation-name:r7">
+<text x="22" y="214" class="p" textLength="15.6" xml:space="preserve">$ </text>
+<text x="37.6" y="214" class="c" textLength="132.6" xml:space="preserve">chronocopy status</text>
+<g class="a" style="transform:translateX(132.6px);animation-name:m7"><rect x="37.6" y="202" width="136.6" height="18" fill="#16191F"/>
+<rect class="a" x="37.6" y="203" width="7.8" height="16" fill="#F0A43A" style="opacity:0;animation-name:c7"/></g>
+</g>
+<text x="22" y="234" class="o a" textLength="405.59999999999997" xml:space="preserve" style="animation-name:r8">Local sources             files       size   pending</text>
+<text x="22" y="254" class="o a" textLength="382.2" xml:space="preserve" style="animation-name:r9">  dev   ~/Development    41,882    12.4 GB   none</text>
+<text x="22" y="274" class="o a" textLength="468" xml:space="preserve" style="animation-name:r10">  docs  ~/Documents       8,216    31.7 GB   2 files, 1.1 MB</text>
+<text x="22" y="294" class="o a" textLength="327.59999999999997" xml:space="preserve" style="animation-name:r11">  total                  50,098    44.1 GB</text>
+<text x="22" y="334" class="o a" textLength="358.8" xml:space="preserve" style="animation-name:r13">NAS  /Volumes/backup/chronocopy  (host my-mac)</text>
+<text x="22" y="354" class="o a" textLength="460.2" xml:space="preserve" style="animation-name:r14">  latest snapshot                2026-12-21 10:14   44.1 GB</text>
+<text x="22" y="374" class="o a" textLength="452.4" xml:space="preserve" style="animation-name:r15">  older versions (history)                          9.3 GB</text>
+<text x="22" y="394" class="o a" textLength="452.4" xml:space="preserve" style="animation-name:r16">  deleted files (kept)                              1.2 GB</text>
+<text x="22" y="414" class="o a" textLength="460.2" xml:space="preserve" style="animation-name:r17">  other hosts                                       18.6 GB</text>
+<text x="22" y="434" class="o a" textLength="460.2" xml:space="preserve" style="animation-name:r18">  repository total                                  73.2 GB</text>
+<text x="22" y="454" class="o a" textLength="452.4" xml:space="preserve" style="animation-name:r19">  NAS free space                                    1.8 TB</text>
+<text x="22" y="474" class="o a" textLength="405.59999999999997" xml:space="preserve" style="animation-name:r20">  oldest snapshot                2026-12-17 (4 days)</text>
+<text x="22" y="514" class="o a" textLength="663" xml:space="preserve" style="animation-name:r22">Scheduler  installed and loaded  (~/Library/LaunchAgents/com.chronocopy.backup.plist)</text>
+<g class="a" style="animation-name:r23"><text x="22" y="534" class="p" xml:space="preserve">$ </text>
+<rect class="blink" x="37.6" y="523" width="7.8" height="16" fill="#F0A43A"/></g>
+</svg>

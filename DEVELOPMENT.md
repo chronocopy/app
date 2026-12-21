@@ -189,6 +189,7 @@ change, this table should point you in the right direction:
 | If you want to change... | then you should open... |
 | --- | --- |
 | Some wording that the program prints | `src/cli/render.rs` |
+| The animated terminal demos in the README | `scripts/make-demos.mjs`, then run `node scripts/make-demos.mjs` |
 | An option that can be typed on the command line | `src/cli/args.rs` |
 | The way the progress lines look | `src/cli/progress.rs` |
 | What one particular command does | `src/commands/<name>.rs` |
