@@ -138,6 +138,9 @@ pub fn uninstall() -> Result<ScheduleUninstallReport> {
     Ok(ScheduleUninstallReport { plist: text_of(&paths.plist)?, removed, warnings: vec![] })
 }
 
+const REPLACED: &str = "chronocopy was replaced after the schedule was installed, so macOS may stop the next run. \
+                        Run `chronocopy schedule install` again, with the same `--every` and `--no-mount`.";
+
 /// The agent file and launchd's view of it. If `launchctl` cannot be asked, the agent counts as not
 /// loaded and a warning says why: this must not stop `status`.
 pub fn scheduler() -> Result<(Scheduler, Option<String>)> {
@@ -146,6 +149,7 @@ pub fn scheduler() -> Result<(Scheduler, Option<String>)> {
         Ok(loaded) => (loaded, None),
         Err(error) => (false, Some(format!("cannot tell whether the scheduled backup is loaded: {error:#}"))),
     };
+    let warning = warning.or_else(|| launchd::program_replaced(&paths).then(|| REPLACED.into()));
     Ok((Scheduler { plist: text_of(&paths.plist)?, installed: paths.plist.exists(), loaded }, warning))
 }
 

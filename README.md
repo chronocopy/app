@@ -278,7 +278,12 @@ that was due while your Mac was asleep starts when it wakes up, and the output o
 `~/Library/Logs/chronocopy.log`.
 
 The agent runs the program that installed it with the config file that was in use, so run the command
-again if you move either of them. To stop the automatic backups, run:
+again if you move either of them.
+
+Run it again after an upgrade too. macOS remembers the signature of the program that was scheduled, and may
+stop the next run of a new one before it writes anything to the log. `schedule status` warns about this.
+
+To stop the automatic backups, run:
 
 ```bash
 chronocopy schedule uninstall

@@ -3,6 +3,7 @@
 use std::{
     fs,
     io::{ErrorKind, Read, Seek, SeekFrom},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, Output},
     thread,
@@ -37,6 +38,18 @@ pub fn log_path(paths: &Paths) -> PathBuf {
         .ok()
         .and_then(|plist| schedule::log_path(&plist))
         .map_or_else(|| paths.log.clone(), PathBuf::from)
+}
+
+/// Whether the program of the agent changed after the agent file was written, by an upgrade say. launchd
+/// then still expects the old signature, and may kill the next run before it writes anything.
+pub fn program_replaced(paths: &Paths) -> bool {
+    let replaced = || {
+        let program = schedule::program(&fs::read_to_string(&paths.plist).ok()?)?;
+        let (program, agent) = (fs::metadata(program).ok()?, fs::metadata(&paths.plist).ok()?);
+        // The change time, because an unpacked release keeps the modification time of its build.
+        Some((program.ctime(), program.ctime_nsec()) > (agent.mtime(), agent.mtime_nsec()))
+    };
+    replaced().unwrap_or(false)
 }
 
 /// The text of the log; `None` if nothing has been written yet.

@@ -79,7 +79,17 @@ pub fn agent(command: &[String], log: &str, every: Every) -> String {
 
 /// Where the agent file says that the output goes: the inverse of `agent`. `None` if it says nothing.
 pub fn log_path(plist: &str) -> Option<String> {
-    let after = &plist[plist.find("<key>StandardOutPath</key>")?..];
+    string_after(plist, "StandardOutPath")
+}
+
+/// The program that the agent file says it runs. `None` if it names none.
+pub fn program(plist: &str) -> Option<String> {
+    string_after(plist, "ProgramArguments")
+}
+
+/// The first string after `key`, unescaped.
+fn string_after(plist: &str, key: &str) -> Option<String> {
+    let after = &plist[plist.find(&format!("<key>{key}</key>"))?..];
     let start = after.find("<string>")? + "<string>".len();
     let text = &after[start..start + after[start..].find("</string>")?];
     Some(text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
@@ -170,6 +180,13 @@ mod tests {
         assert_eq!(log_path(&text).as_deref(), Some("/a & <b>/log"));
         assert_eq!(log_path("<plist/>"), None);
         assert_eq!(log_path("<key>StandardOutPath</key>"), None);
+    }
+
+    #[test]
+    fn the_agent_names_its_program() {
+        let text = agent(&["/a & <b>/chronocopy".into(), "backup".into()], "/log", Every(1));
+        assert_eq!(program(&text).as_deref(), Some("/a & <b>/chronocopy"));
+        assert_eq!(program("<plist/>"), None);
     }
 
     #[test]

@@ -6,6 +6,11 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `chronocopy schedule status`, `status` and the Log view of `ui` warn when the program was replaced after
+  the schedule was installed, because macOS may then stop the next run. Run `schedule install` again.
+
 ### Changed
 
 - The Browse view of `chronocopy ui` is a two by two grid. The bottom left shows how many files the chosen
