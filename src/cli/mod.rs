@@ -28,6 +28,7 @@ use self::{
 use crate::{
     commands::{
         backup, check, cleanup, compress, config_check, config_evaluate, config_init, config_open, history, init,
+        maintain,
         progress::Progress,
         ps, purge, restore, schedule,
         session::{Link, Notifier, Session, quiet},
@@ -36,6 +37,7 @@ use crate::{
     domain::{
         failure::{Code, Exit, Failure},
         pattern::Selector,
+        schedule::Hour,
     },
     infra::{
         config::{Config, Location, default_path},
@@ -230,6 +232,28 @@ fn dispatch(cli: Cli) -> Result<Exit> {
     with_repository(command, context, &path, json)
 }
 
+/// Reports the backup first, so that it is in the log even if the upkeep after it fails. The line that
+/// says a step is done is written only once it is, so that a failed one runs again next time.
+fn backup_and_maintain(session: &Session, options: backup::Options, from: Hour, now: DateTime<Utc>) -> Result<Exit> {
+    let mut exit = emit(&backup::run(session, options)?, false);
+    for upkeep in maintain::due(&session.config, from, now)? {
+        let done = match maintain::run(session, upkeep, now)? {
+            maintain::Outcome::Compressed(report) => emit(&report, false),
+            maintain::Outcome::CleanedUp(report) => emit(&report, false),
+            maintain::Outcome::Deferred(warning) => {
+                warn_line(&warning);
+                exit = Exit::Warnings;
+                continue;
+            }
+        };
+        eprintln!("{}", upkeep.done());
+        if done != Exit::Success {
+            exit = done;
+        }
+    }
+    Ok(exit)
+}
+
 /// The log needs no config. With `--follow` it keeps going after the runs are shown, from where the file
 /// ended before they were read, so that nothing in between is lost.
 fn schedule_log(count: Option<usize>, failed: bool, follow: bool, json: bool) -> Result<Exit> {
@@ -271,11 +295,19 @@ fn without_repository(command: &Command, path: &Path, no_mount: bool, json: bool
 fn with_repository(command: Command, context: Context, path: &Path, json: bool) -> Result<Exit> {
     let now = Utc::now();
     Ok(match command {
-        Command::Backup { dry_run, options, break_lock, no_progress, timestamp } => {
+        Command::Backup { dry_run, options, break_lock, no_progress, timestamp, maintain } => {
+            if maintain.is_some() && json {
+                let hint = "Leave out --json or --maintain.";
+                bail!(Failure::new(Code::Usage, "--maintain prints more than one JSON document", hint));
+            }
             let options = backup_options(&options, dry_run, break_lock, now);
             // `--timestamp` marks a run for a log file, which should not get a line per file.
             let context = context.showing_progress(!(no_progress || timestamp || dry_run || json));
-            emit(&context.with_session(|s| backup::run(s, options))?, json)
+            if let Some(from) = maintain {
+                context.with_session(|s| backup_and_maintain(s, options, from, now))?
+            } else {
+                emit(&context.with_session(|s| backup::run(s, options))?, json)
+            }
         }
         Command::Diff(options) => {
             let options = backup_options(&options, true, false, now);
@@ -326,9 +358,10 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             warn(link.close(notify));
             emit(&report?, json)
         }
-        Command::Schedule(ScheduleCommand::Install { every, dry_run }) => {
-            let options = schedule::Options { config: path.to_path_buf(), no_mount: context.no_mount, every, dry_run };
-            emit(&schedule::install(&options)?, json)
+        Command::Schedule(ScheduleCommand::Install { every, maintain, dry_run }) => {
+            let (config, no_mount) = (path.to_path_buf(), context.no_mount);
+            let options = schedule::Options { config, no_mount, every, maintain, dry_run };
+            emit(&schedule::install(&options, &context.config)?, json)
         }
         Command::Config(ConfigCommand::Check { connect }) => {
             let Context { config, no_mount, interrupt, notify, .. } = &context;

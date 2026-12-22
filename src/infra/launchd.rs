@@ -117,7 +117,7 @@ pub fn signature_warning(program: &Path) -> Option<String> {
     let program = program.display();
     Some(format!(
         "{program} has no code signature that macOS can remember, so every scheduled run will ask again for access to the NAS and to folders like Documents and Desktop. \
-         Sign it with `codesign --force --sign - --identifier com.chronocopy.cli {program}` and run `chronocopy schedule install` again, or give it Full Disk Access in System Settings."
+         Sign it with `codesign --force --sign - --identifier com.chronocopy.cli {program}` and run `chronocopy schedule install` again with the same options, or give it Full Disk Access in System Settings."
     ))
 }
 

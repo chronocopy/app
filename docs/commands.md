@@ -81,6 +81,9 @@ Options:
       --timestamp
           Print the start time on stderr first and show no progress, for log files
 
+      --maintain [<HOUR>]
+          Then run `compress` once a day and `cleanup` once a week, from this hour on (9 if none is given); both delete without asking
+
   -h, --help
           Print help
 ```
@@ -540,11 +543,14 @@ Options:
 
           [default: 1]
 
-      --dry-run
-          Show what would happen and change nothing
+      --maintain [<HOUR>]
+          Also run `compress` once a day and `cleanup` once a week, from this hour on (9 if none is given); both delete without asking
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
+
+      --dry-run
+          Show what would happen and change nothing
 
       --json
           Print the result as one JSON document on stdout

@@ -10,6 +10,7 @@ pub mod config_init;
 pub mod config_open;
 pub mod history;
 pub mod init;
+pub mod maintain;
 pub mod maintenance;
 pub mod progress;
 pub mod ps;

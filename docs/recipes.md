@@ -100,6 +100,19 @@ chronocopy schedule log --failed
 chronocopy schedule uninstall
 ```
 
+## Free space on a schedule
+
+With `--maintain` the scheduled runs also do `compress` once a day and `cleanup` once a week, as far as
+`retention` in the config says how. They do so from 09:00 on, or from the hour you give, as in `--maintain 13`;
+a run that could not happen then, because the Mac slept or the NAS was out of reach, is made up by a later one. Both then delete from the NAS without asking, so look at the dry runs
+first, and set it up only if the person asked for it.
+
+```bash
+chronocopy compress --dry-run
+chronocopy cleanup --dry-run
+chronocopy schedule install --maintain
+```
+
 ## Let scheduled runs reach your folders
 
 The first scheduled run makes macOS ask whether chronocopy may use the network volume and each protected

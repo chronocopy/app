@@ -6,6 +6,14 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `chronocopy schedule install --maintain` makes the scheduled runs also run `compress` once a day and
+  `cleanup` once a week, after the backup, from 09:00 on or from the hour you give, as in `--maintain 13`.
+  They delete from the NAS without asking, so it is off unless you ask for it, and a run never breaks a
+  lock. `schedule status`, `status` and `ui` show whether it is on and from which hour; `--json` has it as
+  `maintain_hour`.
+
 ### Changed
 
 - `chronocopy schedule log` and the Log view of `ui` put an empty line between runs.

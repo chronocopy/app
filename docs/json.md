@@ -308,6 +308,13 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "stale"
       ]
     },
+    "Hour": {
+      "description": "A full hour of the day in local time, before which there is no [`Upkeep`].",
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    },
     "NasStatus": {
       "type": "object",
       "properties": {
@@ -395,6 +402,17 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "loaded": {
           "description": "launchd has the agent loaded, so it will run.",
           "type": "boolean"
+        },
+        "maintain_hour": {
+          "description": "The local hour from which the runs also `compress` and `cleanup`; `null` if they never do.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Hour"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "plist": {
           "description": "The agent file.",
@@ -1993,6 +2011,24 @@ The `diff` command prints the same document as `backup` does, but with the schem
       "description": "Where the output of the runs goes.",
       "type": "string"
     },
+    "maintain": {
+      "description": "What the runs do after the backup, deleting from the NAS without asking; empty without `--maintain`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Upkeep"
+      }
+    },
+    "maintain_hour": {
+      "description": "The local hour before which they do not; `null` without `--maintain`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Hour"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "plist": {
       "description": "The agent file.",
       "type": "string"
@@ -2010,9 +2046,27 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "command",
     "log",
     "every_hours",
+    "maintain",
     "agent",
     "warnings"
-  ]
+  ],
+  "$defs": {
+    "Hour": {
+      "description": "A full hour of the day in local time, before which there is no [`Upkeep`].",
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    },
+    "Upkeep": {
+      "description": "What `backup --maintain` does after the backup, to keep the history in bounds.",
+      "type": "string",
+      "enum": [
+        "compress",
+        "cleanup"
+      ]
+    }
+  }
 }
 ```
 
@@ -2066,6 +2120,17 @@ The `diff` command prints the same document as `backup` does, but with the schem
       "description": "launchd has the agent loaded, so it will run.",
       "type": "boolean"
     },
+    "maintain_hour": {
+      "description": "The local hour from which the runs also `compress` and `cleanup`; `null` if they never do.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Hour"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "plist": {
       "description": "The agent file.",
       "type": "string"
@@ -2082,7 +2147,16 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "installed",
     "loaded",
     "warnings"
-  ]
+  ],
+  "$defs": {
+    "Hour": {
+      "description": "A full hour of the day in local time, before which there is no [`Upkeep`].",
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    }
+  }
 }
 ```
 

@@ -284,6 +284,28 @@ again if you move either of them.
 Run it again after an upgrade too. macOS remembers the signature of the program that was scheduled, and may
 stop the next run of a new one before it writes anything to the log. `schedule status` warns about this.
 
+#### Free space automatically
+
+By default the scheduled runs only back up. If you also want them to free space, install the agent like this:
+
+```bash
+chronocopy schedule install --maintain
+```
+
+After the backup, a run from 09:00 on then does [`compress`](#free-space) if none has done so today, and `cleanup` if none
+has in the last seven days, using the `retention` settings in your config. A setting that you leave out
+leaves its command out. **Both delete from the NAS without asking**, so run them with `--dry-run` first to
+see what they would remove. If another computer is using the repository, the run says so and a later one
+tries again. The log shows what was removed, and it is also how chronocopy remembers when each last ran.
+
+To choose another time, give the hour, from 0 to 23 in local time: `--maintain 13` is 13:00. It means not
+before that hour, so nothing is lost when your Mac is asleep or you are away from your NAS at that moment:
+the first backup that succeeds later does it, and if none does that day, one from that hour on a later day.
+With `--every`, the hour cannot be later than the last run of a day; `--every 24` runs only at midnight and
+needs `--maintain 0`.
+
+Give `--maintain` again whenever you run `schedule install` again, or it is turned off.
+
 To stop the automatic backups, run:
 
 ```bash
@@ -392,8 +414,8 @@ instead of passing `--after-days`. What each older day looked like at its end st
 version that existed only during that day, because the file changed again before the last snapshot, is
 deleted. The dry run lists the files that lose one. Afterwards `restore --date 2026-12-20` gives the same
 result as before, while a time such as `2026-12-20T15:05` on a reduced day can give you the state of the
-day before. The `~N` numbers of versions and snapshots change too. The scheduled backup does not run
-`compress`; you run it when you want to.
+day before. The `~N` numbers of versions and snapshots change too. The scheduled backup runs `compress` only
+if you [installed it with `--maintain`](#free-space-automatically).
 
 The **`purge`** command is for the cases when you want particular files removed from the entire history
 of this Mac right away, for example a pile of log files that should never have been backed up:
