@@ -11,4 +11,4 @@ mkdir -p "$sandbox/docs" "$sandbox/nas"
 [ -f "$config" ] ||
   printf 'repo = "%s/nas/repo"\nhost = "dev"\n[[source]]\nname = "docs"\npath = "%s/docs"\n' \
     "$sandbox" "$sandbox" >"$config"
-[ -f "$sandbox/nas/repo/repo.toml" ] || cargo run --quiet -- --config "$config" init
+[ -f "$sandbox/nas/repo/repo.toml" ] || cargo run --quiet -- --config "$config" repo init

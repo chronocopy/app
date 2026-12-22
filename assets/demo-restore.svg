@@ -38,9 +38,9 @@ text{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',mon
 </g>
 <text x="22" y="94" class="o a" textLength="124.8" xml:space="preserve" style="animation-name:r1">docs/budget.xlsx</text>
 <text x="22" y="114" class="o a" textLength="631.8" xml:space="preserve" style="animation-name:r2">  ver  snapshot           change               size       modified           hash</text>
-<text x="22" y="134" class="o a" textLength="663" xml:space="preserve" style="animation-name:r3">  ~0   2026-12-21 10:14   modified             412.6 KB   2026-12-21 09:57   9f3ac1e0</text>
+<text x="22" y="134" class="o a" textLength="663" xml:space="preserve" style="animation-name:r3">  ~2   2026-12-17 09:12   added                371.9 KB   2026-12-12 16:40   c07e44b9</text>
 <text x="22" y="154" class="o a" textLength="663" xml:space="preserve" style="animation-name:r4">  ~1   2026-12-19 09:31   modified             398.1 KB   2026-12-19 09:20   5b21d7a4</text>
-<text x="22" y="174" class="o a" textLength="663" xml:space="preserve" style="animation-name:r5">  ~2   2026-12-17 09:12   added                371.9 KB   2026-12-12 16:40   c07e44b9</text>
+<text x="22" y="174" class="o a" textLength="663" xml:space="preserve" style="animation-name:r5">  ~0   2026-12-21 10:14   modified             412.6 KB   2026-12-21 09:57   9f3ac1e0</text>
 <g class="a" style="animation-name:r6">
 <text x="22" y="194" class="p" textLength="15.6" xml:space="preserve">$ </text>
 <text x="37.6" y="194" class="c" textLength="522.6" xml:space="preserve">chronocopy restore --version '~1' --to ~/Restore 'docs/budget.xlsx'</text>

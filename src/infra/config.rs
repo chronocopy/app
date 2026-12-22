@@ -164,7 +164,7 @@ impl fmt::Debug for Secret {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Smb {
     pub address: SmbAddress,
     pub password: Secret,
@@ -176,14 +176,14 @@ pub struct Smb {
     pub verbose: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Location {
     /// A path that is already mounted; chronocopy never mounts or unmounts it.
     Path(PathBuf),
     Smb(Smb),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Source {
     pub name: SourceName,
     pub path: PathBuf,
@@ -202,7 +202,7 @@ impl Source {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Config {
     pub location: Location,
     pub host: HostName,
@@ -231,7 +231,8 @@ pub(super) fn home() -> Result<PathBuf> {
     env::var_os("HOME").map(PathBuf::from).context("HOME is not set")
 }
 
-fn expand(path: &str) -> Result<PathBuf> {
+/// A path as typed: absolute, or below the home folder with `~`.
+pub fn expand(path: &str) -> Result<PathBuf> {
     let expanded = match path.strip_prefix('~') {
         Some("") => home()?,
         Some(rest) if rest.starts_with('/') => home()?.join(rest.trim_start_matches('/')),

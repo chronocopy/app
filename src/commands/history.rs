@@ -53,10 +53,10 @@ impl Report for ListReport {
     }
 }
 
-pub fn list(session: &Session, now: DateTime<Utc>, max_age: Option<Duration>) -> Result<ListReport> {
-    let manifests = session.repo.manifests(&session.config.host)?;
+/// One row per snapshot, oldest first, as `manifests` must be.
+pub fn snapshot_infos(manifests: &[Manifest]) -> Vec<SnapshotInfo> {
     let mut seen = BTreeSet::new();
-    let snapshots = manifests
+    manifests
         .iter()
         .enumerate()
         .map(|(i, manifest)| {
@@ -78,7 +78,12 @@ pub fn list(session: &Session, now: DateTime<Utc>, max_age: Option<Duration>) ->
                 new_bytes,
             }
         })
-        .collect();
+        .collect()
+}
+
+pub fn list(session: &Session, now: DateTime<Utc>, max_age: Option<Duration>) -> Result<ListReport> {
+    let manifests = session.repo.manifests(&session.config.host)?;
+    let snapshots = snapshot_infos(&manifests);
     let freshness = Freshness::of(manifests.last().map(|m| m.id.time()), now, max_age);
     Ok(ListReport {
         host: session.config.host.to_string(),
@@ -244,9 +249,14 @@ fn rows(history: History) -> Vec<VersionRow> {
 
 pub fn versions(session: &Session, options: &VersionsOptions) -> Result<VersionsReport> {
     let manifests = session.repo.manifests(&session.config.host)?;
+    versions_of(&manifests, options)
+}
+
+/// `versions` over manifests that are loaded already, oldest first.
+pub fn versions_of(manifests: &[Manifest], options: &VersionsOptions) -> Result<VersionsReport> {
     let ids: Vec<_> = manifests.iter().map(|m| m.id).collect();
     let since = options.since.as_ref().map(|date| date.start(&ids, &Local)).transpose()?;
-    let files = histories(&manifests, &options.selector)
+    let files = histories(manifests, &options.selector)
         .into_iter()
         .map(|(key, history)| {
             let mut rows = rows(history);

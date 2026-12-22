@@ -1,9 +1,10 @@
 # chronocopy
 
 A Rust CLI for macOS that backs up chosen folders to a NAS share with dated snapshots and restores
-any file as it was. The build brief is [docs/spec.md](docs/spec.md).
+any file as it was.
 
-**Spec first:** where code and spec disagree, change the spec first, then the code.
+There is no separate spec: the code and its tests are the truth. [README.md](README.md) describes the
+behaviour for users, and the generated [llms-full.txt](llms-full.txt) is the full reference.
 
 ## Commands
 
@@ -20,8 +21,10 @@ If `cargo` is not found, rustup from Homebrew lives in `/opt/homebrew/opt/rustup
 | --- | --- |
 | `scripts/dev-sandbox.sh` | Makes a toy config under `target/dev/`; `bacon dev` uses it |
 | `scripts/try.sh` | Runs chronocopy with the personal `config.local.toml`, which is never committed |
-| `scripts/build-universal.sh` | Builds the Apple Silicon and Intel binary, also used by the release |
+| `scripts/build-release.sh` | Builds and signs the Apple Silicon binary, also used by the release |
 | `scripts/release-notes.sh <version>` | Prints that version's changelog section |
+| `scripts/smb-test.sh` | Runs the real Samba tests (`tests/smb/`) in Docker |
+| `node scripts/make-demos.mjs` | Rewrites the README's demos; run it when a report's format changes |
 
 Never run `scripts/try.sh` without a command to test a change: it works on the user's real folders.
 Use `CONFIG=<file>` to point it at scratch folders.
@@ -32,7 +35,7 @@ Dependencies only point downwards.
 
 | Folder | Holds | Rule |
 | --- | --- | --- |
-| `src/cli/` | `clap` arguments, text and JSON output, prompts | The only code that prints or prompts |
+| `src/cli/` | `clap` arguments, text and JSON output, prompts, the `ui` window (`tui/`) | The only code that prints, prompts or draws |
 | `src/commands/` | One module per command | Only orchestrates; returns a serializable report |
 | `src/infra/` | Config, repository, locks, scanning, file primitives (`files.rs`), `sys/` system calls | `infra/repo/` alone builds, writes and deletes NAS paths |
 | `src/domain/` | Types, patterns, diff plan, retention, references, dates | Pure: no file system, clock or terminal |
@@ -43,7 +46,7 @@ Dependencies only point downwards.
   matcher, `domain::refs` the only answer to "is this stored file still needed".
 - Make mistakes unrepresentable: validated newtypes and enums, not strings and booleans.
 - Mounts, locks and temporary files clean up through `Drop`.
-- Long commands report `commands::progress` events; only `cli/progress.rs` draws them.
+- Long commands report `commands::progress` events; only `cli/` draws them.
 - No `unwrap` / `expect` outside tests. `unsafe` only in `src/infra/sys/`.
 - No trait, generic or layer without a second real use. "Now" is a parameter, not a clock trait.
 - Compact, idiomatic Rust; comments only where the reason is not obvious.
@@ -56,6 +59,13 @@ Dependencies only point downwards.
 - A failed or interrupted backup writes no snapshot.
 - A missing or unreadable source never looks like a deletion.
 - The SMB password is never printed, logged or put in a command line.
+- Everything on the NAS is written to `tmp/` and renamed into place. A backup stores the files first,
+  then the manifest, then the inventory.
+- Manifests come from a share that others write to: paths in them are not trusted.
+- Without a terminal nothing prompts, and `cleanup` and `purge` then need `--yes`.
+
+Scripts depend on the output: JSON fields are only added within a schema version, and exit codes are
+never renumbered or reused.
 
 ## Changelog and versions
 

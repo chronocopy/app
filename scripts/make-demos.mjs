@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Writes the animated terminal demos in assets/demo-*.svg that the README shows.
 // The sessions are made up, but each report is laid out like src/cli/render.rs prints it, and the
-// real CLI prints plain text, so nothing here is coloured. Run it again after a report's format or a
-// command's name changes:  node scripts/make-demos.mjs
+// real CLI prints plain text, so nothing there is coloured. demo-ui.svg is the `ui` window, laid out
+// like src/cli/tui/draw.rs draws it. Run it again after a report's format, the window or a command's
+// name changes:  node scripts/make-demos.mjs
 import { writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -66,6 +67,15 @@ const snaps = [
   { ver: '~0', id: '2026-12-21T09-14-02Z', time: '2026-12-21 10:14', files: 50096, bytes: 44.1 * GB, fresh: 3.8 * MB },
 ]
 
+// what this host's snapshots add up to, and what is stored once for them
+const stored = 54.6 * GB, logical = snaps.reduce((a, r) => a + r.bytes, 0)
+const latest = { ...snaps.at(-1), age: '3h' }, dedup = `${(logical / stored).toFixed(1)}x`
+const snapshotSummary = [
+  '',
+  `latest snapshot  ${latest.time} (${latest.age} ago)`,
+  `stored           ${size(stored)} for ${size(logical)} of snapshots, dedup ${dedup}`,
+]
+
 const nas = '/Volumes/backup/chronocopy'
 const statusLines = (() => {
   const src = [
@@ -74,20 +84,21 @@ const statusLines = (() => {
   ]
   const names = 5, paths = Math.max(...src.map(s => s.path.length)), width = names + paths + 1
   const row = (label, value) => `  ${label.padEnd(30)} ${value}`
-  const gap = ''.padEnd(18)
+  const gap = ''.padEnd(26)
   return [
     `${'Local sources'.padEnd(width + 2)} ${'files'.padStart(9)} ${'size'.padStart(10)}   pending`,
     ...src.map(s => `  ${s.name.padEnd(names)} ${s.path.padEnd(paths)} ${num(s.files).padStart(9)} ${size(s.bytes).padStart(10)}   ${s.pending}`),
     `  ${'total'.padEnd(width)} ${num(sum(src.map(s => ({ size: s.files })))).padStart(9)} ${size(sum(src.map(s => ({ size: s.bytes })))).padStart(10)}`,
     '',
     `NAS  ${nas}  (host my-mac)`,
-    row('latest snapshot', `${'2026-12-21 10:14'.padEnd(18)} ${size(44.1 * GB)}`),
+    row('latest snapshot', `${`${latest.time} (${latest.age} ago)`.padEnd(26)} ${size(latest.bytes)}`),
     row('older versions (history)', `${gap} ${size(9.3 * GB)}`),
     row('deleted files (kept)', `${gap} ${size(1.2 * GB)}`),
     row('other hosts', `${gap} ${size(18.6 * GB)}`),
     row('repository total', `${gap} ${size(73.2 * GB)}`),
     row('NAS free space', `${gap} ${size(1.8e12)}`),
     row('oldest snapshot', '2026-12-17 (4 days)'),
+    row('dedup ratio', `${gap} ${dedup}`),
     '',
     'Scheduler  installed and loaded  (~/Library/LaunchAgents/com.chronocopy.backup.plist)',
   ]
@@ -115,9 +126,9 @@ const demos = [
     steps: [
       ['type', "chronocopy versions 'docs/budget.xlsx'"],
       ['out', ['docs/budget.xlsx', ...versionRows([
-        { ver: '~0', snap: '2026-12-21 10:14', change: 'modified', size: 412.6 * KB, mod: '2026-12-21 09:57', hash: '9f3ac1e0' },
-        { ver: '~1', snap: '2026-12-19 09:31', change: 'modified', size: 398.1 * KB, mod: '2026-12-19 09:20', hash: '5b21d7a4' },
         { ver: '~2', snap: '2026-12-17 09:12', change: 'added', size: 371.9 * KB, mod: '2026-12-12 16:40', hash: 'c07e44b9' },
+        { ver: '~1', snap: '2026-12-19 09:31', change: 'modified', size: 398.1 * KB, mod: '2026-12-19 09:20', hash: '5b21d7a4' },
+        { ver: '~0', snap: '2026-12-21 10:14', change: 'modified', size: 412.6 * KB, mod: '2026-12-21 09:57', hash: '9f3ac1e0' },
       ])]],
       ['type', "chronocopy restore --version '~1' --to ~/Restore 'docs/budget.xlsx'"],
       ['out', [`Restored 1 file, ${size(398.1 * KB)} into /Users/me/Restore.`]],
@@ -128,7 +139,7 @@ const demos = [
     desc: 'A terminal session: chronocopy snapshots lists the backups made on this Mac, and chronocopy status compares the size of the local folders with what is stored on the NAS.',
     steps: [
       ['type', 'chronocopy snapshots'],
-      ['out', snapshotRows(snaps)],
+      ['out', [...snapshotRows(snaps), ...snapshotSummary]],
       ['type', 'chronocopy status'],
       ['out', statusLines],
     ] },
@@ -202,7 +213,11 @@ const render = ({ title, desc, steps }) => {
       body.push(`<text x="${x0}" y="${base}" class="o a" textLength="${r.text.length * CW}" xml:space="preserve" ${key(id, r.at)}>${esc(r.text)}</text>`)
   })
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="t d">
+  return card({ title, desc, width: W, height: H, end, name: 'my-mac — zsh', css, body })
+}
+
+// The terminal window around a demo, with the styles and keyframes it needs.
+const card = ({ title, desc, width, height, end, name, css, body }) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="t d">
 <title id="t">${esc(title)}</title>
 <desc id="d">${esc(desc)}</desc>
 <style>
@@ -214,17 +229,165 @@ text{font:${FONT}px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono
 ${css.join('\n')}
 @media (prefers-reduced-motion:reduce){.a,.blink{animation:none!important}}
 </style>
-<rect width="${W}" height="${H}" rx="10" fill="${BG}"/>
-<rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="10" fill="none" stroke="#2C323C"/>
+<rect width="${width}" height="${height}" rx="10" fill="${BG}"/>
+<rect x=".5" y=".5" width="${width - 1}" height="${height - 1}" rx="10" fill="none" stroke="#2C323C"/>
 <circle cx="20" cy="19" r="6" fill="#FF5F57"/><circle cx="40" cy="19" r="6" fill="#FEBC2E"/><circle cx="60" cy="19" r="6" fill="#28C840"/>
-<text x="${W / 2}" y="23" class="t" text-anchor="middle">my-mac — zsh</text>
+<text x="${width / 2}" y="23" class="t" text-anchor="middle">${esc(name)}</text>
 ${body.join('\n')}
 </svg>
 `
+
+// ---- the `ui` window ----
+// A screen of 100 by 21 cells: the widest the versions need to be shown whole.
+const UI_COLS = 100, UI_ROWS = 21, GREEN = '#7CC36E', LINE = '#4A515E'
+
+const screen = () => {
+  const parts = []
+  const x = col => +(PAD + col * CW).toFixed(1), y = row => BAR + PAD + row * LH
+  // `style`: any of `dim`, `bold`, `green` and `reversed`
+  const put = (col, row, text, style = '') => {
+    if (!text) return
+    const has = name => style.includes(name)
+    const w = +(text.length * CW).toFixed(1)
+    const colour = has('reversed') ? BG : has('green') ? GREEN : has('dim') ? DIM : FG
+    if (has('reversed')) parts.push(`<rect x="${x(col)}" y="${y(row) + 1}" width="${w}" height="${LH - 2}" fill="${has('green') ? GREEN : FG}"/>`)
+    parts.push(`<text x="${x(col)}" y="${y(row) + LH - 6}" fill="${colour}"${has('bold') ? ' style="font-weight:700"' : ''} textLength="${w}" xml:space="preserve">${esc(text)}</text>`)
+  }
+  // a bordered box over whole cells; its lines run through the middle of the outer ones
+  const box = (col, row, cols, rows, title, focused, filled = false) => {
+    parts.push(`<rect x="${x(col) + CW / 2}" y="${y(row) + LH / 2}" width="${+((cols - 1) * CW).toFixed(1)}" height="${(rows - 1) * LH}" fill="${filled ? BG : 'none'}" stroke="${focused ? GREEN : LINE}"/>`)
+    parts.push(`<rect x="${x(col + 1)}" y="${y(row)}" width="${+((title.length + 2) * CW).toFixed(1)}" height="${LH}" fill="${BG}"/>`)
+    put(col + 1, row, ` ${title} `)
+  }
+  // a popup clears what is below it
+  const clear = (col, row, cols, rows) =>
+    parts.push(`<rect x="${x(col)}" y="${y(row)}" width="${+(cols * CW).toFixed(1)}" height="${rows * LH}" fill="${BG}"/>`)
+  return { put, box, clear, parts }
 }
 
-for (const demo of demos) {
-  const svg = render(demo)
-  writeFileSync(join(out, demo.file), svg)
-  console.log(`${demo.file}  ${(svg.length / 1024).toFixed(1)} KB`)
+const tabs = (s, chosen) => {
+  let col = 0
+  for (const [i, name] of ['Browse', 'Status', 'Backup', 'Log & check'].entries()) {
+    const text = ` ${i + 1} ${name} `
+    s.put(col, 0, text, i === chosen ? 'green reversed' : '')
+    col += text.length
+  }
+}
+
+const footer = (s, notice, keys) => {
+  s.put(0, UI_ROWS - 2, notice)
+  s.put(0, UI_ROWS - 1, keys, 'dim')
+}
+
+const TREE = [
+  { depth: 0, mark: '▾', name: 'dev/', size: 12.4 * GB, files: 41882 },
+  { depth: 1, mark: '▸', name: 'app/', size: 10.9 * GB, files: 40117 },
+  { depth: 1, mark: '▸', name: 'spike/', size: 1.5 * GB, files: 1765 },
+  { depth: 0, mark: '▾', name: 'docs/', size: 31.7 * GB, files: 8216 },
+  { depth: 1, mark: '▸', name: 'photos/', size: 29.8 * GB, files: 7904 },
+  { depth: 1, mark: '▸', name: 'slides/', size: 1.2 * GB, files: 208 },
+  { depth: 1, mark: ' ', name: 'budget.xlsx', size: 412.6 * KB, modified: '2026-12-21 09:57' },
+]
+const BUDGET = TREE.length - 1
+const VERSIONS = [
+  { ver: '~0', time: '26-12-21 10:14', change: 'modified', size: 412.6 * KB },
+  { ver: '~1', time: '26-12-19 09:31', change: 'modified', size: 398.1 * KB },
+  { ver: '~2', time: '26-12-17 09:12', change: 'added', size: 371.9 * KB },
+]
+const LEFT = 40, RIGHT = UI_COLS - LEFT, TOP = 11, BOTTOM = UI_ROWS - 3 - TOP
+
+// `focus`: 0 snapshots, 1 files, 2 versions, or none below a popup
+const browse = (s, { focus, file, version = 0 }) => {
+  const mark = (panel, chosen) => (!chosen ? '' : focus === panel ? 'reversed' : 'bold')
+  const line = (col, row, width, text, style) => s.put(col, row, style === 'reversed' ? text.padEnd(width) : text, style)
+  tabs(s, 0)
+
+  s.box(0, 1, LEFT, TOP, 'Snapshots', focus === 0)
+  snaps.slice().reverse().forEach((r, i) =>
+    line(1, 2 + i, LEFT - 2, `${r.ver.padEnd(4)} ${r.time} ${size(r.bytes).padStart(9)}`, mark(0, i === 0)))
+
+  const chosen = TREE[file]
+  s.box(0, 1 + TOP, LEFT, BOTTOM, chosen.modified ? `Versions of ${chosen.name}` : 'Versions', focus === 2)
+  if (chosen.modified)
+    VERSIONS.forEach((v, i) =>
+      line(1, 2 + TOP + i, LEFT - 2, `${v.ver.padEnd(4)}${v.time} ${v.change.padEnd(8)} ${size(v.size).padStart(9)}`, mark(2, i === version)))
+  else s.put(1, 2 + TOP, 'Choose a file.', 'dim')
+
+  s.box(LEFT, 1, RIGHT, UI_ROWS - 3, 'Files', focus === 1)
+  TREE.forEach((f, i) => {
+    const detail = f.modified ? `${size(f.size).padStart(9)}  ${f.modified}` : `${size(f.size).padStart(9)}  ${files(f.files).padStart(16)}`
+    const room = RIGHT - 2 - detail.length - 2
+    const name = `${'  '.repeat(f.depth)}${f.mark} ${f.name}`.padEnd(room)
+    const style = mark(1, i === file)
+    if (style === 'reversed') line(LEFT + 1, 2 + i, RIGHT - 2, `${name}  ${detail}`, style)
+    else {
+      s.put(LEFT + 1, 2 + i, name, style)
+      s.put(LEFT + 3 + room, 2 + i, detail, style || 'dim')
+    }
+  })
+}
+
+const BROWSE_KEYS = 'Tab panel  Enter open  r restore  D deleted  R reload  ? help  q quit'
+const target = '/Users/me/chronocopy-restore'
+
+// the restore popup over the versions it was opened from
+const dialog = (s, rows, lines, keys) => {
+  browse(s, { focus: null, file: BUDGET, version: 1 })
+  const cols = 90, col = (UI_COLS - cols) / 2, row = Math.floor((UI_ROWS - rows) / 2)
+  s.clear(col, row, cols, rows)
+  s.box(col, row, cols, rows, 'Restore', true, true)
+  s.put(col + 1, row + 1, 'docs/budget.xlsx', 'bold')
+  s.put(col + 1, row + 2, 'as of the snapshot of 2026-12-19 09:31')
+  lines.forEach(([text, style], i) => s.put(col + 1, row + 3 + i, text, style))
+  s.put(col + 1, row + rows - 2, keys, 'dim')
+}
+
+const backingUp = s => {
+  tabs(s, 2)
+  s.box(0, 1, UI_COLS, UI_ROWS - 3, 'Backup', true)
+  // the first four files are done and the photo, last in the queue, is half copied
+  const photo = queue[4], half = 0.48, sent = sum(queue.slice(0, 4)) + photo.size * half
+  const live = `${Math.round((sent / sum(copied)) * 100)}%  4/${copied.length} files  ${size(sent)}/${size(sum(copied))}  ${size(2.1 * MB)}/s  ${photo.key}  copying ${half * 100}%`
+  ;['Scanning sources…', ...progress.slice(0, 4)].forEach((text, i) => s.put(1, 2 + i, text))
+  s.put(1, 7, ` ${live}`, 'bold')
+  s.put(0, UI_ROWS - 2, '● backing up  ', 'green')
+  s.put(14, UI_ROWS - 2, live.slice(0, UI_COLS - 14))
+  s.put(0, UI_ROWS - 1, 'd diff  b back up  Esc stop  ? help  q quit', 'dim')
+}
+
+// each scene is one screen and the seconds it stays; `still` is shown where nothing may move
+const scenes = [
+  [1.8, s => (browse(s, { focus: 0, file: 0 }), footer(s, `${snaps.length} snapshots.`, BROWSE_KEYS))],
+  [1.8, s => (browse(s, { focus: 1, file: BUDGET }), footer(s, `${snaps.length} snapshots.`, BROWSE_KEYS))],
+  [2.2, s => (browse(s, { focus: 2, file: BUDGET, version: 1 }), footer(s, `${snaps.length} snapshots.`, BROWSE_KEYS)), 'still'],
+  [2.2, s => (dialog(s, 9, [[''], ['Into folder: ~/chronocopy-restore█'], ['[ ] replace files that exist there (Tab)']],
+    'Enter: see what would be restored   Esc: cancel'), footer(s, '', BROWSE_KEYS))],
+  [2.8, s => (dialog(s, 16, [[`${size(398.1 * KB).padStart(10)}  2026-12-19 09:20  docs/budget.xlsx`], [`Would restore 1 file, ${size(398.1 * KB)} into ${target}.`]],
+    'y: restore   n: cancel   j k: scroll'), footer(s, '', BROWSE_KEYS))],
+  [2.2, s => (dialog(s, 16, [[`Restored 1 file, ${size(398.1 * KB)} into ${target}.`]], 'Enter: close   j k: scroll'), footer(s, '', BROWSE_KEYS))],
+  [2.8, backingUp],
+]
+
+const renderUi = () => {
+  const end = +scenes.reduce((t, [seconds]) => t + seconds, 0).toFixed(1)
+  const css = ['.f{opacity:0}.still{opacity:1}'], body = []
+  let t = 0
+  scenes.forEach(([seconds, draw, still], i) => {
+    const s = screen()
+    draw(s)
+    const from = pct(t, end), to = pct((t += seconds), end)
+    const hidden = from > 0 ? `0%{opacity:0}${from}%` : '0%'
+    css.push(`@keyframes s${i}{${hidden}{opacity:1}${to < 100 ? `${to}%,100%{opacity:0}` : ''}}`)
+    body.push(`<g class="a f${still ? ' still' : ''}" style="animation-name:s${i}">`, ...s.parts, '</g>')
+  })
+  return card({
+    title: 'chronocopy ui',
+    desc: 'The chronocopy ui window: snapshots, folders and the versions of a file in three panels, then restoring an earlier version of budget.xlsx after a dry run, and a backup with its progress.',
+    width: Math.ceil(UI_COLS * CW + PAD * 2), height: BAR + PAD * 2 + UI_ROWS * LH - 4, end, name: 'my-mac — chronocopy ui', css, body,
+  })
+}
+
+for (const [file, svg] of [...demos.map(d => [d.file, render(d)]), ['demo-ui.svg', renderUi()]]) {
+  writeFileSync(join(out, file), svg)
+  console.log(`${file}  ${(svg.length / 1024).toFixed(1)} KB`)
 }

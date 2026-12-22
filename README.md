@@ -42,10 +42,11 @@ And at any time you can see your snapshots, and how much space your folders and 
 
 ## Install
 
-chronocopy runs on macOS 11 or newer, and it works on both Apple Silicon and Intel machines.
+chronocopy runs on macOS 11 or newer. The ready-made releases are for Apple Silicon only; on an Intel
+Mac, build it from the source code as described below.
 
 **If you want to install a ready-made release,** download the
-`chronocopy-<version>-macos-universal.tar.gz` archive together with its `.sha256` file from the
+`chronocopy-<version>-macos-arm64.tar.gz` archive together with its `.sha256` file from the
 [Releases](https://github.com/chronocopy/app/releases) page, and then run the following commands in
 the folder where you saved them:
 
@@ -83,8 +84,8 @@ This command writes a starter file to `~/.config/chronocopy/config.toml` and fil
 Mac as the `host`. It is safe to run, because it never overwrites a file that already exists. All the
 available settings are explained in [docs/config.md](docs/config.md).
 
-The file is in a hidden folder, so use `chronocopy config edit` to open it in your editor (`$EDITOR`, or
-nano), or `chronocopy config reveal` to show it in Finder.
+The file is in a hidden folder, so use `chronocopy config edit` to open it in your editor (`$VISUAL`,
+`$EDITOR`, or else nano), or `chronocopy config reveal` to show it in Finder.
 
 Open the new file and tell chronocopy where the backup should go and which folders it should include.
 A typical configuration looks like this:
@@ -247,6 +248,23 @@ chronocopy ps
 This lists the chronocopy processes on your Mac and the locks on the NAS, which also show a backup,
 cleanup or purge that another computer is running. A `check`, `diff`, `status` or `restore` on another
 computer takes no lock, so it is not listed.
+
+### In a window
+
+If you would rather look around than type paths, run:
+
+```bash
+chronocopy ui
+```
+
+![The chronocopy ui window: snapshots, folders and the versions of a file in three panels, then restoring an earlier version of budget.xlsx after a dry run, and a backup with its progress](assets/demo-ui.svg)
+
+It fills the terminal with your snapshots, the folders of the chosen one and the versions of the chosen
+file. Move with the arrows or `j` and `k`, switch panels with `Tab`, and press `r` to restore what is
+chosen: you name the target folder, see what would be restored and confirm. `2` shows the status, `3`
+the diff (`d`) and the backup (`b`), and `4` the log of the scheduled runs and `check` (`c` or `C`).
+`?` lists every key, `Esc` stops a running command and `q` quits. The share stays mounted while the
+window is open. `cleanup` and `purge`, which delete from the NAS, are not in it.
 
 ### Run it automatically
 

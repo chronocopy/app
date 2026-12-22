@@ -2,7 +2,7 @@
 
 use std::{path::PathBuf, time::Duration};
 
-use clap::{Args, Parser, Subcommand};
+use clap::{ArgAction, Args, Parser, Subcommand};
 
 use crate::domain::{dates::DateSpec, duration, schedule::Every};
 
@@ -17,7 +17,6 @@ const VERSION: &str = concat!(
     ")"
 );
 
-/// Back up folders to a NAS share with dated snapshots, and restore any file as it was.
 // One wording per flag that several commands have, so that they cannot drift apart.
 const DRY_RUN: &str = "Show what would happen and change nothing";
 const BACKUP_DRY_RUN: &str = "Show what would happen and change nothing; same as `diff`";
@@ -29,8 +28,9 @@ finds nothing to change writes no snapshot, so use more than your longest stretc
 const EXCLUDE: &str = "Leave these out, as <source>/<glob>";
 const KEEP: &str = "Keep these, as <source>/<glob>";
 
+/// Back up folders to a NAS share with dated snapshots, and restore any file as it was.
 #[derive(Debug, Parser)]
-#[command(name = "chronocopy", version = VERSION, disable_help_subcommand = true)]
+#[command(name = "chronocopy", version = VERSION, disable_version_flag = true, disable_help_subcommand = true)]
 pub struct Cli {
     /// Config file [default: ~/.config/chronocopy/config.toml]
     #[arg(long, global = true, value_name = "FILE")]
@@ -43,6 +43,10 @@ pub struct Cli {
     /// Print the result as one JSON document on stdout
     #[arg(long, global = true)]
     pub json: bool,
+
+    /// Print version
+    #[arg(short = 'v', long, action = ArgAction::Version, display_order = 1000)]
+    version: Option<bool>,
 
     #[command(subcommand)]
     pub command: Command,
@@ -152,6 +156,8 @@ pub enum Command {
     },
     /// Show other chronocopy runs, on this Mac and on the NAS
     Ps,
+    /// Browse, restore, back up and check in a full-screen window; needs a terminal
+    Ui,
     /// Work with the repository
     #[command(subcommand)]
     Repo(RepoCommand),

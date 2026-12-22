@@ -148,11 +148,11 @@ If you simply want to have the `chronocopy` command available on your own Mac, i
 cargo install --locked --path .
 ```
 
-If you need a program that runs on any Mac, including the older Intel machines, use the script below.
-It produces a single file at `target/universal/chronocopy`.
+If you need a program to copy to another Apple Silicon Mac, use the script below. It builds and signs
+the same program as a release does, at `target/aarch64-apple-darwin/release/chronocopy`.
 
 ```bash
-scripts/build-universal.sh
+scripts/build-release.sh
 ```
 
 You can copy that file to the other Mac. If it arrives there through a web browser or AirDrop, macOS
@@ -189,6 +189,7 @@ change, this table should point you in the right direction:
 | If you want to change... | then you should open... |
 | --- | --- |
 | Some wording that the program prints | `src/cli/render.rs` |
+| What the `chronocopy ui` window shows and which keys it takes | `src/cli/tui/` |
 | The animated terminal demos in the README | `scripts/make-demos.mjs`, then run `node scripts/make-demos.mjs` |
 | An option that can be typed on the command line | `src/cli/args.rs` |
 | The way the progress lines look | `src/cli/progress.rs` |
@@ -258,9 +259,14 @@ cargo test
 
 The normal tests use a folder as the pretend NAS. The tests in `tests/smb/` use a real Samba server in a
 Docker container instead, and break it on purpose: they pull the plug in the middle of a backup, fill the
-share and press Ctrl-C. They need Linux with Docker, `sudo` without a password and `cifs-utils`, so they
-cannot run on a Mac. The `smb` job in `.github/workflows/ci.yml` runs them on every push. On a Linux
-machine that has these things, run them with:
+share and press Ctrl-C. The `smb` job in `.github/workflows/ci.yml` runs them on every pull request,
+once a week and whenever you start it by hand. To run them on your Mac, start Docker Desktop and use:
+
+```bash
+scripts/smb-test.sh
+```
+
+On a Linux machine with Docker, `sudo` without a password and `cifs-utils`, you can run them directly:
 
 ```bash
 cargo test --test smb -- --ignored --test-threads=1
@@ -276,10 +282,6 @@ They are skipped by plain `cargo test`. Note that they test the repository on a 
 3. A backup that stops halfway through must not pretend that it finished successfully.
 4. A folder that has disappeared is not the same thing as a folder in which everything was deleted.
 5. The password of the NAS must never be printed anywhere.
-
-The overall design is described in [docs/spec.md](docs/spec.md). If you would like the program to behave
-differently from what is written there, please **change the specification first** and only then change
-the code.
 
 ## How to publish a new version
 
@@ -308,12 +310,13 @@ cargo test
 scripts/release-notes.sh 0.0.2
 ```
 
-**5.** Commit your changes and push them to the `main` branch.
+**5.** Commit your changes on a branch, open a pull request and merge it into `main`.
 
 That is everything you have to do yourself. An automated workflow on GitHub, defined in
-`.github/workflows/release.yml`, notices the new version number, runs all the tests, builds one program
-that works on both kinds of Mac and publishes it on the Releases page. If the version number has not
+`.github/workflows/release.yml`, notices the new version number, runs all the tests, builds the program
+for Apple Silicon and publishes it on the Releases page. If the version number has not
 changed, nothing gets published.
 
-Should the workflow fail, fix whatever caused the problem and push again. If it did not start at all,
-open the repository on GitHub, go to **Actions**, choose **Release** and press **Run workflow**.
+Should the workflow fail, fix whatever caused the problem and merge the fix. The workflow only starts
+by itself when `Cargo.toml` changes, so otherwise open the repository on GitHub, go to **Actions**,
+choose **Release** and press **Run workflow**. Do the same if it did not start at all.
