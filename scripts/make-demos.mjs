@@ -67,6 +67,15 @@ const snaps = [
   { ver: '~0', id: '2026-12-21T09-14-02Z', time: '2026-12-21 10:14', files: 50096, bytes: 44.1 * GB, fresh: 3.8 * MB },
 ]
 
+// what this host's snapshots add up to, and what is stored once for them
+const stored = 54.6 * GB, logical = snaps.reduce((a, r) => a + r.bytes, 0)
+const latest = { ...snaps.at(-1), age: '3h' }, dedup = `${(logical / stored).toFixed(1)}x`
+const snapshotSummary = [
+  '',
+  `latest snapshot  ${latest.time} (${latest.age} ago)`,
+  `stored           ${size(stored)} for ${size(logical)} of snapshots, dedup ${dedup}`,
+]
+
 const nas = '/Volumes/backup/chronocopy'
 const statusLines = (() => {
   const src = [
@@ -75,20 +84,21 @@ const statusLines = (() => {
   ]
   const names = 5, paths = Math.max(...src.map(s => s.path.length)), width = names + paths + 1
   const row = (label, value) => `  ${label.padEnd(30)} ${value}`
-  const gap = ''.padEnd(18)
+  const gap = ''.padEnd(26)
   return [
     `${'Local sources'.padEnd(width + 2)} ${'files'.padStart(9)} ${'size'.padStart(10)}   pending`,
     ...src.map(s => `  ${s.name.padEnd(names)} ${s.path.padEnd(paths)} ${num(s.files).padStart(9)} ${size(s.bytes).padStart(10)}   ${s.pending}`),
     `  ${'total'.padEnd(width)} ${num(sum(src.map(s => ({ size: s.files })))).padStart(9)} ${size(sum(src.map(s => ({ size: s.bytes })))).padStart(10)}`,
     '',
     `NAS  ${nas}  (host my-mac)`,
-    row('latest snapshot', `${'2026-12-21 10:14'.padEnd(18)} ${size(44.1 * GB)}`),
+    row('latest snapshot', `${`${latest.time} (${latest.age} ago)`.padEnd(26)} ${size(latest.bytes)}`),
     row('older versions (history)', `${gap} ${size(9.3 * GB)}`),
     row('deleted files (kept)', `${gap} ${size(1.2 * GB)}`),
     row('other hosts', `${gap} ${size(18.6 * GB)}`),
     row('repository total', `${gap} ${size(73.2 * GB)}`),
     row('NAS free space', `${gap} ${size(1.8e12)}`),
     row('oldest snapshot', '2026-12-17 (4 days)'),
+    row('dedup ratio', `${gap} ${dedup}`),
     '',
     'Scheduler  installed and loaded  (~/Library/LaunchAgents/com.chronocopy.backup.plist)',
   ]
@@ -116,9 +126,9 @@ const demos = [
     steps: [
       ['type', "chronocopy versions 'docs/budget.xlsx'"],
       ['out', ['docs/budget.xlsx', ...versionRows([
-        { ver: '~0', snap: '2026-12-21 10:14', change: 'modified', size: 412.6 * KB, mod: '2026-12-21 09:57', hash: '9f3ac1e0' },
-        { ver: '~1', snap: '2026-12-19 09:31', change: 'modified', size: 398.1 * KB, mod: '2026-12-19 09:20', hash: '5b21d7a4' },
         { ver: '~2', snap: '2026-12-17 09:12', change: 'added', size: 371.9 * KB, mod: '2026-12-12 16:40', hash: 'c07e44b9' },
+        { ver: '~1', snap: '2026-12-19 09:31', change: 'modified', size: 398.1 * KB, mod: '2026-12-19 09:20', hash: '5b21d7a4' },
+        { ver: '~0', snap: '2026-12-21 10:14', change: 'modified', size: 412.6 * KB, mod: '2026-12-21 09:57', hash: '9f3ac1e0' },
       ])]],
       ['type', "chronocopy restore --version '~1' --to ~/Restore 'docs/budget.xlsx'"],
       ['out', [`Restored 1 file, ${size(398.1 * KB)} into /Users/me/Restore.`]],
@@ -129,7 +139,7 @@ const demos = [
     desc: 'A terminal session: chronocopy snapshots lists the backups made on this Mac, and chronocopy status compares the size of the local folders with what is stored on the NAS.',
     steps: [
       ['type', 'chronocopy snapshots'],
-      ['out', snapshotRows(snaps)],
+      ['out', [...snapshotRows(snaps), ...snapshotSummary]],
       ['type', 'chronocopy status'],
       ['out', statusLines],
     ] },

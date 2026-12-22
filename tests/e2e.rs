@@ -507,6 +507,7 @@ fn errors_say_what_to_do_and_use_the_documented_exit_codes() {
     env.run(&["cleanup", "--yes"]).exits(1);
     env.run(&["cleanup", "--keep-days", "1"]).exits(4);
     env.run(&["--version"]).exits(0);
+    env.run(&["-v"]).exits(0);
     // Without a terminal there is no window to open, and nothing waits for a key.
     let ui = env.run(&["ui"]).exits(1);
     assert!(ui.err.contains("needs a terminal"), "{}", ui.err);

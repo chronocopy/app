@@ -5,6 +5,8 @@ This page lists every command that chronocopy offers, together with the same hel
 ## `chronocopy`
 
 ```text
+Back up folders to a NAS share with dated snapshots, and restore any file as it was
+
 Usage: chronocopy [OPTIONS] <COMMAND>
 
 Commands:
@@ -39,7 +41,7 @@ Options:
   -h, --help
           Print help
 
-  -V, --version
+  -v, --version
           Print version
 ```
 

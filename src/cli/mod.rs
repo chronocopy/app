@@ -198,7 +198,7 @@ fn backup_options(args: &BackupArgs, dry_run: bool, break_lock: bool, now: DateT
 }
 
 fn dispatch(cli: Cli) -> Result<Exit> {
-    let Cli { config, no_mount, json, command } = cli;
+    let Cli { config, no_mount, json, command, .. } = cli;
     match &command {
         Command::LlmGuide => {
             print(&docs::llms_full());

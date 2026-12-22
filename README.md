@@ -84,8 +84,8 @@ This command writes a starter file to `~/.config/chronocopy/config.toml` and fil
 Mac as the `host`. It is safe to run, because it never overwrites a file that already exists. All the
 available settings are explained in [docs/config.md](docs/config.md).
 
-The file is in a hidden folder, so use `chronocopy config edit` to open it in your editor (`$EDITOR`, or
-nano), or `chronocopy config reveal` to show it in Finder.
+The file is in a hidden folder, so use `chronocopy config edit` to open it in your editor (`$VISUAL`,
+`$EDITOR`, or else nano), or `chronocopy config reveal` to show it in Finder.
 
 Open the new file and tell chronocopy where the backup should go and which folders it should include.
 A typical configuration looks like this:

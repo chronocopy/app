@@ -12,10 +12,18 @@ All notable changes to chronocopy are listed here. The format follows
   file's versions, restore from there, see the status, run `diff`, `backup` and `check`, and read the log
   of the scheduled runs. It stays connected to the NAS until you quit. `cleanup` and `purge` are not in it.
 
+### Changed
+
+- The short form of `--version` is now `-v`. `-V` no longer works.
+
 ### Removed
 
 - Ready-made releases for Intel Macs. The download is now `chronocopy-<version>-macos-arm64.tar.gz`, for
   Apple Silicon only, and about half as large. On an Intel Mac, build from the source code.
+
+### Fixed
+
+- `chronocopy --help` says what the program does again, above the list of commands.
 
 ## [0.0.9] - 2026-12-22
 
