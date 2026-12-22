@@ -127,7 +127,7 @@ keep_days = 90                    # default for `cleanup`; --keep-days overrides
 
 `chronocopy config check` validates the file and prints the resolved sources and patterns.
 
-`chronocopy config evaluate` shows what those rules select on disk right now: every file the next backup would look at, per source, with its size, a mark on large files that keep only a current copy, and totals per source and overall. It runs the same scan as `backup` and `diff` (`infra::scan`, with the same `.gitignore` handling, `gitignore_keep`, include/exclude precedence and avoided repository folder), so the two cannot disagree, and the same warnings apply. It takes no arguments, so the config file is the only input; it needs no NAS connection and no earlier backup, and unlike `diff` it also lists files that have not changed. The JSON schema is `chronocopy.config-evaluate/1`.
+`chronocopy config evaluate` shows what those rules select on disk right now: every file the next backup would look at, per source, with its size, a mark on large files that keep only a current copy, and totals per source and overall. It runs the same scan as `backup` and `diff` (`infra::scan`, with the same `.gitignore` handling, `gitignore_keep`, include/exclude precedence and avoided repository folder), so the two cannot disagree, and the same warnings apply. With `--level N` it adds the files up by folder, `N` folders deep, instead of listing them: each line is a folder with its file count and size. Every file is counted in exactly one line, so the lines add up to the source total. A folder above level `N` counts only the files directly in it and says so, because its subfolders have lines of their own; the files directly in the source are one such line, printed last. `--level 0` leaves only the totals. In JSON, `folders` holds these lines (`path` is `null` for the source itself) and `files` is empty; without `--level` there is no `folders`. The config file is the only other input; it needs no NAS connection and no earlier backup, and unlike `diff` it also lists files that have not changed. The JSON schema is `chronocopy.config-evaluate/1`.
 
 `chronocopy config init` writes a starter file to the same place: the commented example, built into the binary, with this Mac’s name as `host` and mode `0600`. It never overwrites a file. A command that finds no config says to run it.
 
@@ -209,7 +209,7 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 | `chronocopy ps` | Shows other chronocopy runs: the processes on this Mac and the locks in the repository (see below) |
 | `chronocopy repo init` | Creates the repository layout at `repo` and writes `repo.toml` |
 | `chronocopy config check` | Validates the config and prints the resolved sources and patterns |
-| `chronocopy config evaluate` | Lists every file the config selects, with its size, per source: the same scan `backup` and `diff` start from, without the NAS or any comparison |
+| `chronocopy config evaluate [--level N]` | Lists every file the config selects, with its size, per source: the same scan `backup` and `diff` start from, without the NAS or any comparison. `--level` adds them up by folder instead |
 | `chronocopy config init` | Writes a starter config file to edit; never overwrites one |
 | `chronocopy config path` | Prints where the config file is |
 | `chronocopy config edit [--editor <cmd>]` | Opens the config file in `$VISUAL`, `$EDITOR`, nano or mcedit, then checks it |

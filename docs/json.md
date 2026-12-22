@@ -1721,14 +1721,60 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "bytes"
       ]
     },
+    "EvaluatedFolder": {
+      "description": "A folder and the files counted in it, in place of those files.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "direct_only": {
+          "description": "Only the files directly in the folder are counted: it is above the level, so its subfolders have\nentries of their own.",
+          "type": "boolean"
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "path": {
+          "description": "Below the source; `null` is the source itself.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RelPath"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "direct_only",
+        "files",
+        "bytes"
+      ]
+    },
     "EvaluatedSource": {
       "type": "object",
       "properties": {
         "files": {
-          "description": "In path order. Empty when the source was skipped.",
+          "description": "In path order. Empty when the source was skipped, or with `--level`.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/FileChange"
+          }
+        },
+        "folders": {
+          "description": "Only with `--level`: in path order, the source itself last. Empty at level 0.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/EvaluatedFolder"
           }
         },
         "name": {

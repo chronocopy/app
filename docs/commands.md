@@ -721,6 +721,9 @@ Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
+      --level <N>
+          Add up the files by folder, N deep, instead of listing them; 0 shows only totals
+
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 

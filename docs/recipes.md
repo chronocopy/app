@@ -4,6 +4,34 @@ This page collects the tasks that people most often want to carry out with chron
 selected with a `<source>/<glob>` pattern, and you should always put these patterns in quotes so that
 your shell does not expand them before chronocopy gets to see them.
 
+## Set up for the first time
+
+The first command writes a starter config file, which you then edit to name the NAS and the folders.
+Check the file, look at what it selects, create the repository once, and make the first backup. With an
+`[smb]` section, `config check --connect` also tries the connection, and it reports that there is no
+repository until `repo init` has run.
+
+```bash
+chronocopy config init
+chronocopy config edit
+chronocopy config check
+chronocopy config evaluate --level 1
+chronocopy repo init
+chronocopy backup
+```
+
+## See what will be backed up and where the size is
+
+`config evaluate` lists every file that the config selects, without the NAS. With `--level` it adds them up
+by folder instead, which is the quickest way to find what is worth excluding. `--level 0` shows only the
+totals of each source.
+
+```bash
+chronocopy config evaluate --level 1
+chronocopy config evaluate --level 3
+chronocopy config evaluate
+```
+
 ## Get back the previous version of a file
 
 Start by looking at the versions that exist for the file, and then restore the one just before the
@@ -72,6 +100,14 @@ chronocopy schedule log --failed
 chronocopy schedule uninstall
 ```
 
+## Let scheduled runs reach your folders
+
+The first scheduled run makes macOS ask whether chronocopy may use the network volume and each protected
+folder in the config, such as Documents and Desktop, and it remembers the answers. To avoid the questions,
+add the program under System Settings → Privacy & Security → Full Disk Access. A permission given to
+Terminal does not apply to scheduled runs. A build you made yourself asks on every run until it is signed,
+and `schedule install` warns about that and names the command that fixes it.
+
 ## See why the NAS is busy
 
 This lists the other chronocopy processes on this Mac, and the computers that are backing up or deleting
@@ -133,3 +169,29 @@ well, so it takes considerably longer.
 chronocopy check --quick
 chronocopy check
 ```
+
+## Know what is not backed up
+
+For every regular file chronocopy keeps the content, name, modification time and permissions. It does not
+keep:
+
+- the owner and group of a file, the setuid, setgid and sticky bits, or the permissions of folders;
+- extended attributes, Finder tags, access control lists and resource forks;
+- symbolic links and empty folders;
+- files whose names are not valid UTF-8, which are skipped with a warning.
+
+A file over the size limit (100 MB unless `[large_files]` says otherwise) keeps one current copy without
+history, so restoring an earlier date gives the newest copy. A source folder that is missing, unreadable or
+suddenly empty is skipped with a warning and its last backup stays as it was.
+
+## When something goes wrong
+
+| Message | What to do |
+| --- | --- |
+| `no repository at …` | The share is not mounted, or `repo init` has not been run |
+| `share smb://… not reachable` | Check that the NAS is on and that the `[smb]` section is right |
+| `the repository is locked by …` | Look at `ps`. Add `--break-lock` only if the run that holds the lock has crashed |
+| `others can read the password` | `chmod 600` the config file |
+| `… is newer than the last snapshot` | A backup was interrupted; run `backup` again |
+| `source … skipped` | The folder is missing or unreadable; check its path and the macOS privacy settings |
+| `DAMAGED` or `MISSING` from `check` | `backup` does not repair these by itself. Delete a damaged file on the NAS, after asking the person, then run `backup --rehash` |

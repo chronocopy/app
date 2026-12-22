@@ -345,6 +345,15 @@ fn config_evaluate_lists_what_diff_sees_and_still_does_after_a_backup() {
     let text = env.run(&["config", "evaluate"]).exits(0).out;
     assert!(text.contains("big.bin  (current only)") && !text.contains("main.rs  (current only)"), "{text}");
     assert!(text.contains("6 files") && text.contains("in total"), "{text}");
+
+    env.write("dev/one/src/bin/tool.rs", "fn main() {}");
+    let text = env.run(&["config", "evaluate", "--level", "1"]).exits(0).out;
+    assert!(text.contains("one/  (5 files)") && text.contains("(2 files directly here)"), "{text}");
+    assert!(!text.contains("main.rs") && text.contains("7 files"), "{text}");
+    let json = env.run(&["--json", "config", "evaluate", "--level", "2"]).exits(0).json();
+    let dev = json["sources"].as_array().unwrap().iter().find(|source| source["name"] == "dev").unwrap();
+    assert!(dev["files"].as_array().unwrap().is_empty(), "{dev}");
+    assert!(dev["folders"].as_array().unwrap().iter().any(|f| f["path"] == "one/src" && f["files"] == 1), "{dev}");
 }
 
 #[test]

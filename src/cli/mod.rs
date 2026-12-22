@@ -326,7 +326,7 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             let Context { config, no_mount, interrupt, notify, .. } = &context;
             emit(&config_check::run(config, connect, *no_mount, interrupt, &**notify)?, json)
         }
-        Command::Config(ConfigCommand::Evaluate) => emit(&config_evaluate::run(&context.config), json),
+        Command::Config(ConfigCommand::Evaluate { level }) => emit(&config_evaluate::run(&context.config, level), json),
         Command::LlmGuide
         | Command::Help { .. }
         | Command::Ps

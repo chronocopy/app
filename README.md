@@ -167,6 +167,23 @@ To see which files your `include`, `exclude` and `.gitignore` rules actually sel
 are, run `chronocopy config evaluate`. It lists every file the next backup would look at, also the ones
 that have not changed, and it works without the NAS.
 
+A long list is easier to read by folder. `--level 1` adds up the first folders of each source, `--level 2`
+goes one folder deeper, and `--level 0` shows only the totals:
+
+```bash
+chronocopy config evaluate --level 1
+```
+
+```
+source dev  /Users/me/dev
+    1.2 GB  alpha/  (340 files)
+   56.0 MB  beta/  (1,204 files)
+   12.4 KB  (3 files directly here)
+  1,547 files, 1.3 GB
+
+1,547 files, 1.3 GB in total
+```
+
 ### 3. Create the repository
 
 Once the check passes, create the repository. You only have to do this one time.

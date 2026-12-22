@@ -230,7 +230,11 @@ pub enum ConfigCommand {
         connect: bool,
     },
     /// List the files the config selects, with their sizes, as the next backup would see them
-    Evaluate,
+    Evaluate {
+        /// Add up the files by folder, N deep, instead of listing them; 0 shows only totals
+        #[arg(long, value_name = "N")]
+        level: Option<usize>,
+    },
 }
 
 #[derive(Debug, Args)]
