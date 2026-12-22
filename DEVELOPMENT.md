@@ -317,6 +317,15 @@ That is everything you have to do yourself. An automated workflow on GitHub, def
 for Apple Silicon and publishes it on the Releases page. If the version number has not
 changed, nothing gets published.
 
-Should the workflow fail, fix whatever caused the problem and merge the fix. The workflow only starts
-by itself when `Cargo.toml` changes, so otherwise open the repository on GitHub, go to **Actions**,
-choose **Release** and press **Run workflow**. Do the same if it did not start at all.
+After publishing, the workflow's `homebrew` job writes the new formula into
+[chronocopy/homebrew-tap](https://github.com/chronocopy/homebrew-tap), so that `brew upgrade` finds the
+new version. The formula comes from `scripts/brew-formula.sh`, so change it there and not in the tap.
+The job can push only with the `TAP_DEPLOY_KEY` secret of this repository, which is the private half of
+a deploy key with write access on the tap. If only this job fails, for example because the key is
+missing, fix that and press **Re-run failed jobs** on the same run. **Run workflow** does not help here,
+because the release already exists.
+
+Should the workflow fail before the release is published, fix whatever caused the problem and merge the
+fix. The workflow only starts by itself when `Cargo.toml` changes, so otherwise open the repository on
+GitHub, go to **Actions**, choose **Release** and press **Run workflow**. Do the same if it did not
+start at all.
