@@ -11,18 +11,16 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request replaces its older run, which would otherwise keep waiting for a macOS runner.
+# A newer push to a pull request replaces its older run.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # On Linux, so it does not wait for a macOS runner. The macOS-only code and tests are checked by the
+  # release workflow, which runs on macOS.
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
