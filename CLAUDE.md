@@ -32,7 +32,7 @@ Dependencies only point downwards.
 
 | Folder | Holds | Rule |
 | --- | --- | --- |
-| `src/cli/` | `clap` arguments, text and JSON output, prompts | The only code that prints or prompts |
+| `src/cli/` | `clap` arguments, text and JSON output, prompts, the `ui` window (`tui/`) | The only code that prints, prompts or draws |
 | `src/commands/` | One module per command | Only orchestrates; returns a serializable report |
 | `src/infra/` | Config, repository, locks, scanning, file primitives (`files.rs`), `sys/` system calls | `infra/repo/` alone builds, writes and deletes NAS paths |
 | `src/domain/` | Types, patterns, diff plan, retention, references, dates | Pure: no file system, clock or terminal |

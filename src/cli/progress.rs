@@ -45,6 +45,27 @@ pub fn on_stderr() -> Progress {
     })
 }
 
+/// The same finished lines and live status as on stderr, handed to a caller that draws them itself.
+pub(super) fn relayed(mut send: impl FnMut(Option<String>, Option<String>) + 'static) -> Progress {
+    let mut view = View::default();
+    let (mut started, mut drawn) = (Instant::now(), None::<Instant>);
+    Progress::new(move |event| {
+        if matches!(event, Event::Start { .. }) {
+            started = Instant::now();
+        }
+        let finished = view.apply(event);
+        if finished.is_none() && drawn.is_some_and(|at| at.elapsed() < REDRAW) {
+            return;
+        }
+        let width = sys::terminal_width().unwrap_or(80).saturating_sub(4);
+        let status = view.status(started.elapsed(), width);
+        if status.is_some() {
+            drawn = Some(Instant::now());
+        }
+        send(finished, status);
+    })
+}
+
 struct Current {
     name: String,
     size: u64,

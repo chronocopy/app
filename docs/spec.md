@@ -214,6 +214,7 @@ Set either `repo` (a path that is already mounted, chronocopy never mounts or un
 | `chronocopy config path` | Prints where the config file is |
 | `chronocopy config edit [--editor <cmd>]` | Opens the config file in `$VISUAL`, `$EDITOR`, nano or mcedit, then checks it |
 | `chronocopy config reveal` | Shows the config file in Finder |
+| `chronocopy ui` | A full-screen terminal window to browse snapshots, restore, back up and check (see below); needs a terminal |
 | `chronocopy llm-guide` | Prints `llms-full.txt` for the installed version |
 | `chronocopy help --all` | Prints the help of every command |
 
@@ -247,6 +248,20 @@ Further flags: `restore --overwrite` replaces files that already exist under `--
 - A missing config or an unreachable NAS does not stop the local list: the locks are reported as not checked, with a warning and exit code 2.
 
 **Progress.** `backup`, `restore` and `check` show progress unless you pass `--no-progress`, and `--json`, `--dry-run` and `backup --timestamp` (a run that is meant for a log file) also turn it off. It writes to stderr: one line per finished file with the total percentage (and whether it was already stored or skipped), and, when stderr is a terminal, a live line below with files, bytes, speed and the current file’s own percentage. While several files are being copied, it shows the one that has been running longest and how many more there are. The percentage goes by bytes, or by files for `check --quick`. Reports on stdout are the same with and without it.
+
+**Terminal window.** `chronocopy ui` is a full-screen front end, in the manner of lazygit, for the everyday commands. It adds no behaviour of its own: every view runs the same command code as the command line, so locks, safety rules and reports are the same. `cleanup` and `purge`, the commands that delete from the NAS, are not in it.
+
+- It connects once and stays connected until it is closed, then disconnects. A scheduled backup can run meanwhile; it leaves the share mounted because it is in use. A failed connection is retried with `R`.
+- It has four views, chosen with `1` to `4`.
+  - **Browse:** the snapshots, newest first; the folder tree of the chosen one, or with `D` its kept deleted files; and the versions of the chosen file. `r` restores the chosen file, folder, source or version.
+  - **Status:** what `status` prints.
+  - **Backup:** `d` shows what `diff` prints; `b` asks, then runs `backup` with its progress.
+  - **Log & check:** what `schedule status` and `schedule log` print; `c` runs `check --quick` and `C` a full `check`.
+- A restore asks for the target folder (absolute or `~/`), with `Tab` to allow overwriting, shows the dry run and asks again. It is `restore --date <snapshot>` for exactly the chosen path, in which `*`, `?` and `[` are ordinary characters.
+- One command runs at a time, and browsing what is already loaded goes on meanwhile. `Esc` stops a running command as Ctrl-C would: after the current file, and without a snapshot. `q` asks first while one runs.
+- It never clears another run's lock; the message says how to do that on the command line.
+- File names are shown with control characters as `?`.
+- Without a terminal, or with `--json`, it is a usage error, so scripts and agents are never left waiting.
 
 **Snapshot ids and dates.** Any number of snapshots per day is fine. Each snapshot’s id is its UTC start time to the second, e.g. `2026-12-20T14-30-00Z` (dashes instead of colons, which SMB file names do not allow), so ids are unique, sort by time and need no counter. In the rare case two runs would start in the same second, the second run waits for the next second. `snapshots` shows every snapshot with its local time, and also a short index (`~0` newest, `~1` the one before, and so on).
 
@@ -414,7 +429,7 @@ A static Astro site (TypeScript) at chronocopy.app, living in a `site/` folder o
 
 ## Build, release and roadmap
 
-**Stack.** Rust (stable), with `clap` for the CLI, `serde` + `toml` + `serde_json` for config and manifests, `globset` for patterns, `ignore` for `.gitignore` files, `walkdir` for scanning, `blake3` for hashing, `zstd` for manifest compression, `chrono` for dates, core-foundation for the NetFS mount, ctrlc for clean Ctrl-C handling, and `anyhow` for errors. MIT licence.
+**Stack.** Rust (stable), with `clap` for the CLI, `serde` + `toml` + `serde_json` for config and manifests, `globset` for patterns, `ignore` for `.gitignore` files, `walkdir` for scanning, `blake3` for hashing, `zstd` for manifest compression, `chrono` for dates, core-foundation for the NetFS mount, ctrlc for clean Ctrl-C handling, `ratatui` for the terminal window, and `anyhow` for errors. MIT licence.
 
 **CI.** GitHub Actions runs `cargo fmt --check`, `cargo clippy` and `cargo test` on macOS and Linux for every pull request. A separate `smb` job runs the tests in `tests/smb/` against a real Samba server (see Tests). CI and the release workflow cache Cargo dependencies; the weekly run also fills the caches that pull requests read from `main`.
 

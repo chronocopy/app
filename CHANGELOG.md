@@ -6,6 +6,12 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `chronocopy ui` opens a full-screen terminal window: browse the snapshots, their folders and each
+  file's versions, restore from there, see the status, run `diff`, `backup` and `check`, and read the log
+  of the scheduled runs. It stays connected to the NAS until you quit. `cleanup` and `purge` are not in it.
+
 ## [0.0.9] - 2026-12-22
 
 ### Added

@@ -102,7 +102,7 @@ pub(super) fn number(value: u64) -> String {
     out
 }
 
-fn files(count: u64) -> String {
+pub(super) fn files(count: u64) -> String {
     format!("{} {}", number(count), if count == 1 { "file" } else { "files" })
 }
 

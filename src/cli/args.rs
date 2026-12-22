@@ -152,6 +152,8 @@ pub enum Command {
     },
     /// Show other chronocopy runs, on this Mac and on the NAS
     Ps,
+    /// Browse, restore, back up and check in a full-screen window; needs a terminal
+    Ui,
     /// Work with the repository
     #[command(subcommand)]
     Repo(RepoCommand),

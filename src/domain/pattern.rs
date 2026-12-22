@@ -143,19 +143,48 @@ impl Rules {
 /// Picks backed-up files by `<source>/<glob>`. No pattern means everything; a folder means its subtree.
 #[derive(Debug, Clone, Default)]
 pub struct Selector {
-    only: Option<Globs>,
+    only: Option<Only>,
     except: Globs,
+}
+
+#[derive(Debug, Clone)]
+enum Only {
+    Globs(Globs),
+    /// A source, folder or file by its exact name.
+    Literal(String),
 }
 
 impl Selector {
     pub fn new(patterns: &[String], excludes: &[String]) -> Result<Self> {
-        let only = (!patterns.is_empty()).then(|| Globs::new(patterns, false)).transpose()?;
+        let only = (!patterns.is_empty()).then(|| Globs::new(patterns, false)).transpose()?.map(Only::Globs);
         Ok(Self { only, except: Globs::new(excludes, false)? })
     }
 
+    /// `path` as `<source>` or `<source>/<path>`, in which no character is a wildcard.
+    pub fn literal(path: &str) -> Self {
+        Self { only: Some(Only::Literal(path.into())), except: Globs::default() }
+    }
+
     pub fn selects(&self, key: &FileKey) -> bool {
-        let path = key.to_string();
-        !self.except.matches_path(&path) && self.only.as_ref().is_none_or(|globs| globs.matches_path(&path))
+        match &self.only {
+            // Compared part by part and without allocating: the terminal window asks often.
+            Some(Only::Literal(path)) => {
+                let (source, below) = path.split_once('/').map_or((path.as_str(), None), |(s, p)| (s, Some(p)));
+                key.source.as_str() == source
+                    && below.is_none_or(|below| {
+                        let rest = key.path.as_str().strip_prefix(below);
+                        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                    })
+            }
+            only => {
+                let path = key.to_string();
+                !self.except.matches_path(&path)
+                    && only.as_ref().is_none_or(|only| match only {
+                        Only::Globs(globs) => globs.matches_path(&path),
+                        Only::Literal(_) => false,
+                    })
+            }
+        }
     }
 }
 
@@ -285,5 +314,20 @@ mod tests {
         assert!(picks(&["*/**/*.xlsx"], &[], "docs/a.xlsx"));
         assert!(picks(&["docs"], &[], "docs/a.xlsx"));
         assert!(!picks(&["dev"], &["dev/**/target/**"], "dev/a/target/b"));
+    }
+
+    #[test]
+    fn a_literal_selector_takes_names_as_they_are() {
+        use super::super::types::{RelPath, SourceName};
+
+        let key = |path: &str| FileKey::new(SourceName::parse("docs").unwrap(), RelPath::parse(path).unwrap());
+        let folder = Selector::literal("docs/a [1]*");
+        assert!(folder.selects(&key("a [1]*")));
+        assert!(folder.selects(&key("a [1]*/b.txt")));
+        assert!(!folder.selects(&key("a [1]*x")));
+        assert!(!folder.selects(&key("a 1x")));
+        assert!(Selector::literal("docs").selects(&key("anything")));
+        assert!(!Selector::literal("doc").selects(&key("anything")));
+        assert!(Selector::literal("docs/a\\b").selects(&key("a\\b")));
     }
 }

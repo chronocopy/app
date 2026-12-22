@@ -6,6 +6,7 @@ pub mod docs;
 mod follow;
 mod progress;
 mod render;
+mod tui;
 
 use std::{
     ffi::OsString,
@@ -204,6 +205,8 @@ fn dispatch(cli: Cli) -> Result<Exit> {
             return Ok(Exit::Success);
         }
         Command::Help { all, command } => return help(*all, command),
+        // Before the config, so that a script learns at once that this is not for it.
+        Command::Ui => tui::require_terminal(json)?,
         _ => {}
     }
 
@@ -327,6 +330,7 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             emit(&config_check::run(config, connect, *no_mount, interrupt, &**notify)?, json)
         }
         Command::Config(ConfigCommand::Evaluate { level }) => emit(&config_evaluate::run(&context.config, level), json),
+        Command::Ui => tui::run(context.config, context.no_mount, &context.interrupt)?,
         Command::LlmGuide
         | Command::Help { .. }
         | Command::Ps

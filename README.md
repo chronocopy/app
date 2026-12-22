@@ -248,6 +248,23 @@ This lists the chronocopy processes on your Mac and the locks on the NAS, which 
 cleanup or purge that another computer is running. A `check`, `diff`, `status` or `restore` on another
 computer takes no lock, so it is not listed.
 
+### In a window
+
+If you would rather look around than type paths, run:
+
+```bash
+chronocopy ui
+```
+
+![The chronocopy ui window: snapshots, folders and the versions of a file in three panels, then restoring an earlier version of budget.xlsx after a dry run, and a backup with its progress](assets/demo-ui.svg)
+
+It fills the terminal with your snapshots, the folders of the chosen one and the versions of the chosen
+file. Move with the arrows or `j` and `k`, switch panels with `Tab`, and press `r` to restore what is
+chosen: you name the target folder, see what would be restored and confirm. `2` shows the status, `3`
+the diff (`d`) and the backup (`b`), and `4` the log of the scheduled runs and `check` (`c` or `C`).
+`?` lists every key, `Esc` stops a running command and `q` quits. The share stays mounted while the
+window is open. `cleanup` and `purge`, which delete from the NAS, are not in it.
+
 ### Run it automatically
 
 ```bash

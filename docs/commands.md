@@ -19,6 +19,7 @@ Commands:
   versions   Show when matching files changed
   restore    Copy files as they were into a folder; originals are never touched
   ps         Show other chronocopy runs, on this Mac and on the NAS
+  ui         Browse, restore, back up and check in a full-screen window; needs a terminal
   repo       Work with the repository
   schedule   Run `backup` on a schedule with launchd
   config     Work with the config file
@@ -379,6 +380,27 @@ Options:
 Show other chronocopy runs, on this Mac and on the NAS
 
 Usage: chronocopy ps [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy ui`
+
+```text
+Browse, restore, back up and check in a full-screen window; needs a terminal
+
+Usage: chronocopy ui [OPTIONS]
 
 Options:
       --config <FILE>
