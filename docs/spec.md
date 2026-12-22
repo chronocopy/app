@@ -15,7 +15,7 @@ Goals:
 - Keep a **remote inventory** on the NAS, so a run never has to scan the whole NAS.
 - Keep **history**: every backup is a snapshot that can be restored by date.
 - Skip history for **large files** (default over 100 MB, configurable per file type): they keep a single current copy.
-- Ship as one universal macOS binary (Apple Silicon and Intel), open source, built and released by GitHub Actions.
+- Ship as one macOS binary for Apple Silicon, open source, built and released by GitHub Actions. Intel Macs get no ready-made release.
 
 Non-goals for the first version:
 
@@ -236,7 +236,7 @@ Further flags: `restore --overwrite` replaces files that already exist under `--
   - It shows the newest 5 runs, oldest first. `-n N` shows the newest N, `--all` every run. `--failed` keeps only failed runs and is applied before `-n`. Output is shown with control characters as `?`.
   - `--follow` shows the runs, then keeps printing what is appended to the log until interrupted. It cannot be combined with `--json`, `--failed` or `--all`.
   - `--json` prints `runs` (`started` with the offset or `null`, `outcome`, `output`), `total_runs` before `--failed` and `-n`, the `log` path read and whether it `exists`.
-- **Privacy prompts.** A launchd run is its own “responsible process” for macOS privacy (TCC), so it is asked for the network volume and for each protected folder (Documents, Desktop, …) separately, and a grant is remembered only for a binary with a real code signature. A binary that is unsigned or only linker-signed (what `cargo build` makes) is asked again on every run. The release binary is therefore ad-hoc signed after `lipo` with the fixed identifier `com.chronocopy.cli`, and `schedule install` adds a warning (exit code 2) when the program is unsigned or linker-signed, naming the `codesign --force --sign - --identifier com.chronocopy.cli <program>` fix. A new binary has a new hash and is asked once again, once per area; Full Disk Access for the binary avoids the questions altogether.
+- **Privacy prompts.** A launchd run is its own “responsible process” for macOS privacy (TCC), so it is asked for the network volume and for each protected folder (Documents, Desktop, …) separately, and a grant is remembered only for a binary with a real code signature. A binary that is unsigned or only linker-signed (what `cargo build` makes) is asked again on every run. The release binary is therefore ad-hoc signed after the build with the fixed identifier `com.chronocopy.cli`, and `schedule install` adds a warning (exit code 2) when the program is unsigned or linker-signed, naming the `codesign --force --sign - --identifier com.chronocopy.cli <program>` fix. A new binary has a new hash and is asked once again, once per area; Full Disk Access for the binary avoids the questions altogether.
 
 **Running runs.** `ps` answers “is something of mine using the NAS right now?”. It takes no lock in the repository and writes and deletes nothing there.
 
@@ -431,11 +431,11 @@ A static Astro site (TypeScript) at chronocopy.app, living in a `site/` folder o
 
 **Stack.** Rust (stable), with `clap` for the CLI, `serde` + `toml` + `serde_json` for config and manifests, `globset` for patterns, `ignore` for `.gitignore` files, `walkdir` for scanning, `blake3` for hashing, `zstd` for manifest compression, `chrono` for dates, core-foundation for the NetFS mount, ctrlc for clean Ctrl-C handling, `ratatui` for the terminal window, and `anyhow` for errors. MIT licence.
 
-**CI.** GitHub Actions runs `cargo fmt --check`, `cargo clippy` and `cargo test` on macOS and Linux for every pull request. A separate `smb` job runs the tests in `tests/smb/` against a real Samba server (see Tests). CI and the release workflow cache Cargo dependencies; the weekly run also fills the caches that pull requests read from `main`.
+**CI.** GitHub Actions runs `cargo fmt --check`, `cargo clippy` and `cargo test` on macOS for every pull request. A separate `smb` job runs the tests in `tests/smb/` against a real Samba server (see Tests). CI and the release workflow cache Cargo dependencies; the weekly run also fills the caches that pull requests read from `main`.
 
 **Versions.** `version` in `Cargo.toml` is the only version number (SemVer; `0.0.0` means never released). `chronocopy --version` prints it with the commit, commit date and target, and manifests and `repo.toml` record which version wrote them. `CHANGELOG.md` follows Keep a Changelog and has a section for the current version.
 
-**Release.** A push to `main` that raises the version to one without a release runs the checks, builds `aarch64-apple-darwin` and `x86_64-apple-darwin`, joins them with `lipo` into one universal binary, signs it ad hoc (see Scheduling), packs `chronocopy-<version>-macos-universal.tar.gz` with a SHA-256 checksum, creates the tag `v<version>` and publishes a GitHub Release with that changelog section as notes. The workflow can also be started by hand to retry a failed run. Code signing and notarization are stage 2 (they need an Apple Developer account); until then users run `xattr -d com.apple.quarantine chronocopy` once, or install with Homebrew.
+**Release.** A push to `main` that raises the version to one without a release runs the checks, builds `aarch64-apple-darwin`, signs the binary ad hoc (see Scheduling), packs `chronocopy-<version>-macos-arm64.tar.gz` with a SHA-256 checksum, creates the tag `v<version>` and publishes a GitHub Release with that changelog section as notes. The workflow can also be started by hand to retry a failed run. Code signing and notarization are stage 2 (they need an Apple Developer account); until then users run `xattr -d com.apple.quarantine chronocopy` once, or install with Homebrew.
 
 **Stages.**
 

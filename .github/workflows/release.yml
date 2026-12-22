@@ -46,7 +46,7 @@ jobs:
       - run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustup target add aarch64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release
@@ -55,14 +55,14 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - name: Build the universal binary
+      - name: Build the binary
         run: |
-          scripts/build-universal.sh
+          scripts/build-release.sh
           mkdir dist
-          cp target/universal/chronocopy LICENSE README.md CHANGELOG.md dist/
+          cp target/aarch64-apple-darwin/release/chronocopy LICENSE README.md CHANGELOG.md dist/
       - name: Pack
         run: |
-          archive="chronocopy-$VERSION-macos-universal.tar.gz"
+          archive="chronocopy-$VERSION-macos-arm64.tar.gz"
           tar -czf "$archive" -C dist chronocopy LICENSE README.md CHANGELOG.md
           shasum -a 256 "$archive" > "$archive.sha256"
       - name: Publish

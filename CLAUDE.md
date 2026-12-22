@@ -20,7 +20,7 @@ If `cargo` is not found, rustup from Homebrew lives in `/opt/homebrew/opt/rustup
 | --- | --- |
 | `scripts/dev-sandbox.sh` | Makes a toy config under `target/dev/`; `bacon dev` uses it |
 | `scripts/try.sh` | Runs chronocopy with the personal `config.local.toml`, which is never committed |
-| `scripts/build-universal.sh` | Builds the Apple Silicon and Intel binary, also used by the release |
+| `scripts/build-release.sh` | Builds and signs the Apple Silicon binary, also used by the release |
 | `scripts/release-notes.sh <version>` | Prints that version's changelog section |
 
 Never run `scripts/try.sh` without a command to test a change: it works on the user's real folders.

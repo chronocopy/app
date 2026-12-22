@@ -148,11 +148,11 @@ If you simply want to have the `chronocopy` command available on your own Mac, i
 cargo install --locked --path .
 ```
 
-If you need a program that runs on any Mac, including the older Intel machines, use the script below.
-It produces a single file at `target/universal/chronocopy`.
+If you need a program to copy to another Apple Silicon Mac, use the script below. It builds and signs
+the same program as a release does, at `target/aarch64-apple-darwin/release/chronocopy`.
 
 ```bash
-scripts/build-universal.sh
+scripts/build-release.sh
 ```
 
 You can copy that file to the other Mac. If it arrives there through a web browser or AirDrop, macOS

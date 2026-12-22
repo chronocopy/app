@@ -42,10 +42,11 @@ And at any time you can see your snapshots, and how much space your folders and 
 
 ## Install
 
-chronocopy runs on macOS 11 or newer, and it works on both Apple Silicon and Intel machines.
+chronocopy runs on macOS 11 or newer. The ready-made releases are for Apple Silicon only; on an Intel
+Mac, build it from the source code as described below.
 
 **If you want to install a ready-made release,** download the
-`chronocopy-<version>-macos-universal.tar.gz` archive together with its `.sha256` file from the
+`chronocopy-<version>-macos-arm64.tar.gz` archive together with its `.sha256` file from the
 [Releases](https://github.com/chronocopy/app/releases) page, and then run the following commands in
 the folder where you saved them:
 
