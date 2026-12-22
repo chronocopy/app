@@ -115,17 +115,19 @@ pub struct LoggedRun {
     pub outcome: RunOutcome,
 }
 
-/// The runs in the log, oldest first. A run starts at a `--- <local time>` line, which `backup --timestamp`
-/// prints, and lasts until the next one.
+/// The time of a `--- <local time>` line, which `backup --timestamp` prints at the start of a run.
+pub fn stamp(line: &str) -> Option<NaiveDateTime> {
+    line.strip_prefix("--- ").and_then(|time| NaiveDateTime::parse_from_str(time, "%Y-%m-%d %H:%M:%S").ok())
+}
+
+/// The runs in the log, oldest first. A run starts at a [`stamp`] line and lasts until the next one.
 pub fn runs(log: &str) -> Vec<LoggedRun> {
     let mut runs: Vec<(Option<NaiveDateTime>, Vec<&str>)> = vec![];
     for line in log.lines() {
-        let stamp =
-            line.strip_prefix("--- ").and_then(|time| NaiveDateTime::parse_from_str(time, "%Y-%m-%d %H:%M:%S").ok());
-        match (stamp, runs.last_mut()) {
+        match (stamp(line), runs.last_mut()) {
             (None, Some((_, lines))) => lines.push(line),
             (None, None) => runs.push((None, vec![line])),
-            (Some(_), _) => runs.push((stamp, vec![])),
+            (started @ Some(_), _) => runs.push((started, vec![])),
         }
     }
     let outcome = |lines: &[&str]| {

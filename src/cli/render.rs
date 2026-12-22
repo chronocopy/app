@@ -592,7 +592,10 @@ impl Text for ScheduleLogReport {
         } else if self.runs.is_empty() {
             line!(out, "None of the {} runs in {file} ended in an error.", self.total_runs);
         }
-        for run in &self.runs {
+        for (index, run) in self.runs.iter().enumerate() {
+            if index > 0 {
+                line!(out);
+            }
             let start = run
                 .started
                 .as_ref()
@@ -700,7 +703,7 @@ mod tests {
         };
         assert_eq!(
             report.text(),
-            "--- (no start time)\nfine\n--- (no start time)  failed\nerror: no\nsecond ?[31mline\n"
+            "--- (no start time)\nfine\n\n--- (no start time)  failed\nerror: no\nsecond ?[31mline\n"
         );
         let none = ScheduleLogReport { runs: vec![], ..report };
         assert!(none.text().contains("None of the 2 runs"), "{}", none.text());

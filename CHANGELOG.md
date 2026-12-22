@@ -6,6 +6,10 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `chronocopy schedule log` and the Log view of `ui` put an empty line between runs.
+
 ## [0.0.11] - 2026-12-22
 
 ### Added
