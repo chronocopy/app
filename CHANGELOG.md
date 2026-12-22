@@ -6,6 +6,8 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-22
+
 ### Added
 
 - `chronocopy compress` reduces each older day to its last snapshot, so that hourly detail is kept for
