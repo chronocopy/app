@@ -71,3 +71,37 @@ jobs:
         run: |
           gh release create "v$VERSION" chronocopy-*.tar.gz chronocopy-*.tar.gz.sha256 \
             --title "chronocopy $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
+
+  # Points the Homebrew formula at the new release. A job of its own, so that "Re-run failed jobs"
+  # retries it without releasing again.
+  homebrew:
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: chronocopy/homebrew-tap
+          ssh-key: ${{ secrets.TAP_DEPLOY_KEY }}
+          path: tap
+      - name: Write the formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          checksum=$(gh release download "v$VERSION" --pattern '*-macos-arm64.tar.gz.sha256' --output -)
+          mkdir -p tap/Formula
+          scripts/brew-formula.sh "$VERSION" "${checksum%% *}" > tap/Formula/chronocopy.rb
+      - name: Push to the tap
+        working-directory: tap
+        run: |
+          git add Formula/chronocopy.rb
+          if git diff --cached --quiet; then
+            echo "The formula is already up to date."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "chronocopy $VERSION"
+            git push
+          fi

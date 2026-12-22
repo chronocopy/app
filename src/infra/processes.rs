@@ -34,11 +34,14 @@ fn process(line: &str) -> Option<Process> {
     Some(Process { pid: pid.parse().ok()?, age: elapsed(age)?, command: command.into() })
 }
 
-/// `[[dd-]hh:]mm:ss`
+/// `[[dd-]hh:]mm:ss`. The `ps` of some Linux versions wraps around for a process that has only just
+/// started and reports millions of days, which counts as no time at all. The process itself must stay
+/// listed, or its lock would look left behind.
 fn elapsed(text: &str) -> Option<Duration> {
     let (days, clock) = text.split_once('-').unwrap_or(("0", text));
     let seconds = clock.split(':').try_fold(0, |total, part| part.parse::<u64>().ok().map(|n| total * 60 + n))?;
-    Some(Duration::from_secs(days.parse::<u64>().ok()? * 86_400 + seconds))
+    let days = days.parse::<u64>().ok()?;
+    Some(if days > 36_500 { Duration::ZERO } else { Duration::from_secs(days * 86_400 + seconds) })
 }
 
 #[cfg(test)]
@@ -58,5 +61,11 @@ mod tests {
         assert_eq!(ages, [(42, 7), (43, 3723)]);
         assert_eq!(found[0].command, "/usr/local/bin/chronocopy backup --timestamp");
         assert_eq!(elapsed("2-00:00:01"), Some(Duration::from_secs(172_801)));
+    }
+
+    #[test]
+    fn a_wrapped_elapsed_time_counts_as_just_started() {
+        let found = parse(" 42 441077234-00:18:40 chronocopy chronocopy check\n", 1);
+        assert_eq!(found[0].age, Duration::ZERO);
     }
 }

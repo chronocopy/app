@@ -23,6 +23,7 @@ If `cargo` is not found, rustup from Homebrew lives in `/opt/homebrew/opt/rustup
 | `scripts/try.sh` | Runs chronocopy with the personal `config.local.toml`, which is never committed |
 | `scripts/build-release.sh` | Builds and signs the Apple Silicon binary, also used by the release |
 | `scripts/release-notes.sh <version>` | Prints that version's changelog section |
+| `scripts/brew-formula.sh <version> <sha256>` | Prints the Homebrew formula; the release writes it into `chronocopy/homebrew-tap` |
 | `scripts/smb-test.sh` | Runs the real Samba tests (`tests/smb/`) in Docker |
 | `node scripts/make-demos.mjs` | Rewrites the README's demos; run it when a report's format changes |
 

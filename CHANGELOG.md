@@ -6,6 +6,13 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-22
+
+### Added
+
+- chronocopy can be installed with Homebrew: `brew install chronocopy/tap/chronocopy`. Every release
+  updates it, so `brew upgrade` gets the new version.
+
 ## [0.0.12] - 2026-12-22
 
 ### Added

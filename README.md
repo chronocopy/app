@@ -45,7 +45,20 @@ And at any time you can see your snapshots, and how much space your folders and 
 chronocopy runs on macOS 11 or newer. The ready-made releases are for Apple Silicon only; on an Intel
 Mac, build it from the source code as described below.
 
-**If you want to install a ready-made release,** download the
+**The easiest way is [Homebrew](https://brew.sh).** This installs the latest release:
+
+```bash
+brew install chronocopy/tap/chronocopy
+```
+
+To get a newer version later, run `brew update && brew upgrade chronocopy`. If you use
+[scheduled backups](#run-it-automatically), run `chronocopy schedule install` again after an upgrade,
+with the same options as before.
+
+If you have copied `chronocopy` somewhere by hand before, remove that copy, so that it does not get in
+the way of the Homebrew one, and run `chronocopy schedule install` again if you use a schedule.
+
+**If you would rather install a release by hand,** download the
 `chronocopy-<version>-macos-arm64.tar.gz` archive together with its `.sha256` file from the
 [Releases](https://github.com/chronocopy/app/releases) page, and then run the following commands in
 the folder where you saved them:
