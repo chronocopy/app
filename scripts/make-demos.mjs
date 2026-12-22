@@ -238,8 +238,8 @@ ${body.join('\n')}
 `
 
 // ---- the `ui` window ----
-// A screen of 100 by 21 cells: the widest the versions need to be shown whole.
-const UI_COLS = 100, UI_ROWS = 21, GREEN = '#7CC36E', LINE = '#4A515E'
+// A screen of 100 by 23 cells: the widest the versions need to be shown whole.
+const UI_COLS = 100, UI_ROWS = 23, GREEN = '#7CC36E', LINE = '#4A515E'
 
 const screen = () => {
   const parts = []
@@ -294,7 +294,7 @@ const VERSIONS = [
   { ver: '~1', time: '26-12-19 09:31', change: 'modified', size: 398.1 * KB },
   { ver: '~2', time: '26-12-17 09:12', change: 'added', size: 371.9 * KB },
 ]
-const LEFT = 40, RIGHT = UI_COLS - LEFT, TOP = 11, BOTTOM = UI_ROWS - 3 - TOP
+const LEFT = 40, RIGHT = UI_COLS - LEFT, TOP = 15, BOTTOM = UI_ROWS - 3 - TOP
 
 // `focus`: 0 snapshots, 1 files, 2 versions, or none below a popup
 const browse = (s, { focus, file, version = 0 }) => {
@@ -307,13 +307,18 @@ const browse = (s, { focus, file, version = 0 }) => {
     line(1, 2 + i, LEFT - 2, `${r.ver.padEnd(4)} ${r.time} ${size(r.bytes).padStart(9)}`, mark(0, i === 0)))
 
   const chosen = TREE[file]
-  s.box(0, 1 + TOP, LEFT, BOTTOM, chosen.modified ? `Versions of ${chosen.name}` : 'Versions', focus === 2)
+  const latest = snaps.at(-1)
+  s.box(0, 1 + TOP, LEFT, BOTTOM, `Snapshot ${latest.ver}`, false)
+  ;[['files', num(latest.files)], ['size', size(latest.bytes)], ['new', size(latest.fresh)]].forEach(([label, value], i) =>
+    s.put(1, 2 + TOP + i, `${label.padEnd(5)} ${value.padStart(10)}`))
+
+  s.box(LEFT, 1 + TOP, RIGHT, BOTTOM, chosen.modified ? `Versions of ${chosen.name}` : 'Versions', focus === 2)
   if (chosen.modified)
     VERSIONS.forEach((v, i) =>
-      line(1, 2 + TOP + i, LEFT - 2, `${v.ver.padEnd(4)}${v.time} ${v.change.padEnd(8)} ${size(v.size).padStart(9)}`, mark(2, i === version)))
-  else s.put(1, 2 + TOP, 'Choose a file.', 'dim')
+      line(LEFT + 1, 2 + TOP + i, RIGHT - 2, `${v.ver.padEnd(4)}${v.time} ${v.change.padEnd(8)} ${size(v.size).padStart(9)}`, mark(2, i === version)))
+  else s.put(LEFT + 1, 2 + TOP, 'Choose a file.', 'dim')
 
-  s.box(LEFT, 1, RIGHT, UI_ROWS - 3, 'Files', focus === 1)
+  s.box(LEFT, 1, RIGHT, TOP, 'Files', focus === 1)
   TREE.forEach((f, i) => {
     const detail = f.modified ? `${size(f.size).padStart(9)}  ${f.modified}` : `${size(f.size).padStart(9)}  ${files(f.files).padStart(16)}`
     const room = RIGHT - 2 - detail.length - 2
@@ -382,7 +387,7 @@ const renderUi = () => {
   })
   return card({
     title: 'chronocopy ui',
-    desc: 'The chronocopy ui window: snapshots, folders and the versions of a file in three panels, then restoring an earlier version of budget.xlsx after a dry run, and a backup with its progress.',
+    desc: 'The chronocopy ui window: snapshots, folders, what the chosen snapshot holds and the versions of a file, then restoring an earlier version of budget.xlsx after a dry run, and a backup with its progress.',
     width: Math.ceil(UI_COLS * CW + PAD * 2), height: BAR + PAD * 2 + UI_ROWS * LH - 4, end, name: 'my-mac — chronocopy ui', css, body,
   })
 }

@@ -6,6 +6,12 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The Browse view of `chronocopy ui` is a two by two grid. The bottom left shows how many files the chosen
+  snapshot has, their size and how much of it is new, and the file versions moved to the bottom right, as
+  wide as the file list.
+
 ## [0.0.10] - 2026-12-22
 
 ### Added

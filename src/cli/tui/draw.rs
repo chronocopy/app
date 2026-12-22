@@ -14,8 +14,8 @@ use super::{
     tree::Row,
 };
 use crate::{
-    cli::render::{files, safe},
-    commands::local_time,
+    cli::render::{files, number, safe},
+    commands::{history::SnapshotInfo, local_time},
     domain::{history::Event, size},
 };
 
@@ -141,13 +141,33 @@ fn file_line(row: &Row, width: usize) -> Line<'static> {
     ])
 }
 
+/// What the chosen snapshot holds, as `chronocopy snapshots` counts it.
+fn snapshot_info(frame: &mut Frame, area: Rect, snapshot: Option<&SnapshotInfo>) {
+    let title = match snapshot {
+        Some(snapshot) => format!(" Snapshot {} ", snapshot.index),
+        None => " Snapshot ".into(),
+    };
+    let inner = boxed(frame, area, title, false);
+    if let Some(snapshot) = snapshot {
+        let lines = [
+            ("files", number(snapshot.files as u64)),
+            ("size", size::format(snapshot.bytes)),
+            ("new", size::format(snapshot.new_bytes)),
+        ]
+        .map(|(label, value)| Line::from(format!("{label:<5} {value:>10}")));
+        frame.render_widget(Paragraph::new(lines.to_vec()), inner);
+    }
+}
+
 fn browse(frame: &mut Frame, area: Rect, app: &mut App) {
     let left = (area.width * 2 / 5).min(41);
-    let [left, right] = Layout::horizontal([Constraint::Length(left), Constraint::Fill(1)]).areas(area);
-    let [top, bottom] = Layout::vertical([Constraint::Fill(3), Constraint::Fill(2)]).areas(left);
+    let [top, bottom] = Layout::vertical([Constraint::Fill(3), Constraint::Fill(1)]).areas(area);
+    let columns = Layout::horizontal([Constraint::Length(left), Constraint::Fill(1)]);
+    let [snapshots_area, files_area] = columns.areas(top);
+    let [info_area, versions_area] = columns.areas(bottom);
 
     let focused = app.focus == Focus::Snapshots && app.modal.is_none();
-    let inner = boxed(frame, top, " Snapshots ".into(), focused);
+    let inner = boxed(frame, snapshots_area, " Snapshots ".into(), focused);
     let snapshots = &app.snapshots;
     let mut cursor = app.snapshot;
     list(frame, inner, &mut cursor, snapshots.len(), focused, |i, width| {
@@ -157,12 +177,14 @@ fn browse(frame: &mut Frame, area: Rect, app: &mut App) {
     });
     app.snapshot = cursor;
 
+    snapshot_info(frame, info_area, app.snapshots.iter().rev().nth(app.snapshot.at));
+
     let focused = app.focus == Focus::Versions && app.modal.is_none();
     let title = match &app.versions_of {
         Some(path) => format!(" Versions of {} ", safe(path.rsplit('/').next().unwrap_or(path))),
         None => " Versions ".into(),
     };
-    let inner = boxed(frame, bottom, title, focused);
+    let inner = boxed(frame, versions_area, title, focused);
     if app.versions_of.is_none() {
         hint(frame, inner, "Choose a file.");
     }
@@ -185,7 +207,7 @@ fn browse(frame: &mut Frame, area: Rect, app: &mut App) {
 
     let focused = app.focus == Focus::Files && app.modal.is_none();
     let title = if app.deleted { " Deleted files " } else { " Files " };
-    let inner = boxed(frame, right, title.into(), focused);
+    let inner = boxed(frame, files_area, title.into(), focused);
     if app.tree.rows().is_empty() {
         let text = match (app.snapshots.is_empty(), app.deleted) {
             (true, _) => "Nothing loaded.",
@@ -389,6 +411,20 @@ mod tests {
         let screen = screen(&mut app, 100, 24);
         for text in ["1 Browse", "Snapshots", "~0 ", "▾ docs/", "notes.txt", "Versions of notes.txt", "modified"] {
             assert!(screen.contains(text), "{text}:\n{screen}");
+        }
+    }
+
+    #[test]
+    fn browse_describes_the_chosen_snapshot() {
+        let mut app = loaded();
+        let newest = screen(&mut app, 100, 24);
+        for text in ["Snapshot ~0 ", "files          1", "size         2 B", "new          2 B"] {
+            assert!(newest.contains(text), "{text}:\n{newest}");
+        }
+        press(&mut app, &[KeyCode::Down]);
+        let older = screen(&mut app, 100, 24);
+        for text in ["Snapshot ~1 ", "files          2", "size         4 B", "new          4 B"] {
+            assert!(older.contains(text), "{text}:\n{older}");
         }
     }
 
