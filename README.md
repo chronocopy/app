@@ -108,6 +108,7 @@ path = "~/Documents"
 
 [retention]
 keep_days = 90
+compress_after_days = 7
 ```
 
 - **`repo`** is the place where the backup is stored. The folder that contains it must already exist
@@ -246,7 +247,7 @@ chronocopy ps
 ```
 
 This lists the chronocopy processes on your Mac and the locks on the NAS, which also show a backup,
-cleanup or purge that another computer is running. A `check`, `diff`, `status` or `restore` on another
+cleanup, compress or purge that another computer is running. A `check`, `diff`, `status` or `restore` on another
 computer takes no lock, so it is not listed.
 
 ### In a window
@@ -264,7 +265,7 @@ size and how much of it is new, and the versions of the chosen file. Move with t
 chosen: you name the target folder, see what would be restored and confirm. `2` shows the status, `3`
 the diff (`d`) and the backup (`b`), and `4` the log of the scheduled runs and `check` (`c` or `C`).
 `?` lists every key, `Esc` stops a running command and `q` quits. The share stays mounted while the
-window is open. `cleanup` and `purge`, which delete from the NAS, are not in it.
+window is open. `cleanup`, `compress` and `purge`, which delete from the NAS, are not in it.
 
 ### Run it automatically
 
@@ -362,8 +363,8 @@ dmg = "0"    # never keep history
 
 ## Free space
 
-Deleting a file on your Mac never removes it from the NAS the next time you run `backup`. Only the two
-commands described here are able to delete anything, and both of them can show you their plan before
+Deleting a file on your Mac never removes it from the NAS the next time you run `backup`. Only the three
+commands described here are able to delete anything, and all of them can show you their plan before
 they act.
 
 The **`cleanup`** command removes history that is older than your retention period:
@@ -377,6 +378,22 @@ You can use an option such as `--keep-days 60` to override the `retention.keep_d
 run. Every date inside the retention period remains fully restorable, and the newest snapshot is never
 removed. A file that you have deleted is kept for the whole period as well, counted from the backup
 that first noticed that it was gone.
+
+The **`compress`** command keeps the hourly detail for recent days only. It reduces every older day to
+its last snapshot:
+
+```bash
+chronocopy compress --after-days 7 --dry-run
+chronocopy compress --after-days 7
+```
+
+Today and the seven days before it keep all their snapshots. You can set `retention.compress_after_days`
+instead of passing `--after-days`. What each older day looked like at its end stays restorable, but a
+version that existed only during that day, because the file changed again before the last snapshot, is
+deleted. The dry run lists the files that lose one. Afterwards `restore --date 2026-12-20` gives the same
+result as before, while a time such as `2026-12-20T15:05` on a reduced day can give you the state of the
+day before. The `~N` numbers of versions and snapshots change too. The scheduled backup does not run
+`compress`; you run it when you want to.
 
 The **`purge`** command is for the cases when you want particular files removed from the entire history
 of this Mac right away, for example a pile of log files that should never have been backed up:
@@ -461,7 +478,7 @@ right size.
 
 If you want to use chronocopy from a script, add the `--json` option to get a single machine-readable
 document as the result, in the format described in [docs/json.md](docs/json.md). When there is no
-terminal attached, chronocopy never stops to ask a question, so `cleanup` and `purge` need the `--yes`
+terminal attached, chronocopy never stops to ask a question, so `cleanup`, `compress` and `purge` need the `--yes`
 option in order to run. The exit code tells you how things went:
 
 | Exit code | What it means |

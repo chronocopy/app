@@ -6,6 +6,12 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `chronocopy compress` reduces each older day to its last snapshot, so that hourly detail is kept for
+  recent days only. `--after-days N` or `retention.compress_after_days` says how many days before today
+  stay whole, and `--dry-run` lists the files that would lose a version.
+
 ### Fixed
 
 - `chronocopy schedule status`, `status` and the Log view of `ui` warn when the program was replaced after

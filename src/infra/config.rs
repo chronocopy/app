@@ -144,6 +144,8 @@ pub struct LargeFilesFile {
 pub struct RetentionFile {
     /// Default for `cleanup --keep-days`.
     pub keep_days: Option<u32>,
+    /// Default for `compress --after-days`.
+    pub compress_after_days: Option<u32>,
 }
 
 // A password that cannot be printed by accident, also while the config is being read.
@@ -210,6 +212,7 @@ pub struct Config {
     pub sources: Vec<Source>,
     pub large: LargeFiles,
     pub keep_days: Option<u32>,
+    pub compress_after_days: Option<u32>,
     /// Set when the file holds a password that others can read.
     pub warning: Option<String>,
 }
@@ -333,7 +336,8 @@ impl Config {
             large.by_extension.insert(extension.trim_start_matches('.').to_lowercase(), size::parse(limit)?);
         }
 
-        Ok(Self { location, host, jobs, sources, large, keep_days: file.retention.keep_days, warning: None })
+        let RetentionFile { keep_days, compress_after_days } = file.retention;
+        Ok(Self { location, host, jobs, sources, large, keep_days, compress_after_days, warning: None })
     }
 }
 

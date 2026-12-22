@@ -10,6 +10,7 @@ use crate::{
         backup::{BackupReport, FileChange},
         check::CheckReport,
         cleanup::CleanupReport,
+        compress::CompressReport,
         config_check::ConfigReport,
         config_evaluate::EvaluateReport,
         config_init::ConfigInitReport,
@@ -298,6 +299,30 @@ impl Text for CleanupReport {
     }
 }
 
+impl Text for CompressReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        for id in &self.snapshots_removed {
+            line!(out, "snapshot      {id}");
+        }
+        for file in &self.files {
+            line!(out, "old version   {file}");
+        }
+        let verb = if self.dry_run { "Would remove" } else { "Removed" };
+        line!(
+            out,
+            "{verb} {} snapshots and {} file versions that only they held (today and {} days before stay whole); \
+             {} stored files, {}.",
+            self.snapshots_removed.len(),
+            self.versions_removed,
+            self.after_days,
+            number(self.freed.files),
+            size::format(self.freed.bytes),
+        );
+        out
+    }
+}
+
 impl Text for PurgeReport {
     fn text(&self) -> String {
         let mut out = String::new();
@@ -479,7 +504,8 @@ impl Text for ConfigReport {
             .collect();
         line!(out, "large files over {}{limits} keep no history", size::format(self.default_limit));
         let keep = self.keep_days.map_or_else(|| "not set".into(), |days| format!("{days} days"));
-        line!(out, "retention   {keep}");
+        let daily = self.compress_after_days.map_or_else(String::new, |days| format!(", daily after {days} days"));
+        line!(out, "retention   {keep}{daily}");
         if self.connected {
             line!(out, "Connected: the repository is readable and writable.");
         }

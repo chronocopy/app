@@ -11,6 +11,7 @@ use crate::{
         backup::BackupReport,
         check::CheckReport,
         cleanup::CleanupReport,
+        compress::CompressReport,
         config_check::ConfigReport,
         config_evaluate::EvaluateReport,
         config_init::ConfigInitReport,
@@ -31,7 +32,7 @@ const SUMMARY: &str = "chronocopy is a command-line tool for macOS that backs up
 copies only what changed, and restores any file, folder or whole backup as it was at a past date.";
 
 const SAFETY: &str = "\
-- Only `cleanup` and `purge` delete anything on the NAS. Run them with `--dry-run --json` first, show the
+- Only `cleanup`, `compress` and `purge` delete anything on the NAS. Run them with `--dry-run --json` first, show the
   result to the person, and only then repeat with `--yes`.
 - `restore` writes only into its `--to` folder and never touches the originals, so it needs no confirmation.
 - Without a terminal chronocopy never prompts: it exits with code 4 and names the flag to add.
@@ -105,6 +106,7 @@ fn documents() -> String {
         document::<StatusReport>(),
         document::<CheckReport>(),
         document::<CleanupReport>(),
+        document::<CompressReport>(),
         document::<PurgeReport>(),
         document::<ListReport>(),
         document::<LsReport>(),

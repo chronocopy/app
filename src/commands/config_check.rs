@@ -36,6 +36,7 @@ pub struct ConfigReport {
     pub default_limit: u64,
     pub limits_by_extension: BTreeMap<String, u64>,
     pub keep_days: Option<u32>,
+    pub compress_after_days: Option<u32>,
     /// Whether `--connect` mounted the share and found a writable repository.
     pub connected: bool,
     pub warnings: Vec<String>,
@@ -83,6 +84,7 @@ pub fn run(
         default_limit: config.large.default_limit,
         limits_by_extension: config.large.by_extension.clone(),
         keep_days: config.keep_days,
+        compress_after_days: config.compress_after_days,
         connected: connect,
         warnings,
     })

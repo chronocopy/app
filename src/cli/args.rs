@@ -96,6 +96,19 @@ pub enum Command {
         #[arg(long, help = BREAK_LOCKS)]
         break_lock: bool,
     },
+    /// Keep only the last snapshot of each older day
+    Compress {
+        /// Days before today that keep every snapshot [default: retention.compress_after_days]
+        #[arg(long, value_name = "N")]
+        after_days: Option<u32>,
+        #[arg(long, help = DRY_RUN)]
+        dry_run: bool,
+        /// Needed when there is no terminal; with one, compress does not ask
+        #[arg(long)]
+        yes: bool,
+        #[arg(long, help = BREAK_LOCKS)]
+        break_lock: bool,
+    },
     /// Remove matching files from every snapshot of this host
     Purge {
         /// What to remove, as <source>/<glob>

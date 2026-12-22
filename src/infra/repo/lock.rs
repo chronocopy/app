@@ -38,7 +38,7 @@ struct Owner {
 #[serde(rename_all = "snake_case")]
 pub enum Operation {
     Backup,
-    /// `cleanup` or `purge`.
+    /// `cleanup`, `compress` or `purge`.
     Maintenance,
 }
 
@@ -202,14 +202,14 @@ impl Repo {
             let _ = fs::remove_file(&maintenance);
         }
         if maintenance.try_exists()? {
-            // A `cleanup` or `purge` of this host that crashed leaves its lock behind.
+            // A maintenance run of this host that crashed leaves its lock behind.
             let note = abandoned(&maintenance, host).ok_or_else(|| locked(&maintenance))?;
             lock.recovered.push(note);
         }
         Ok(lock)
     }
 
-    /// For `cleanup` and `purge`, which delete files that all hosts share.
+    /// For `cleanup`, `compress` and `purge`, which delete files that all hosts share.
     pub fn lock_for_maintenance(&self, host: &HostName, break_lock: bool) -> Result<Lock> {
         let mut lock = Lock::default();
         lock.create(self.locks().join(MAINTENANCE), host, break_lock)?;

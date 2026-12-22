@@ -37,6 +37,7 @@ iso = "0"
 
 [retention]
 keep_days = 90            # default for `cleanup`
+compress_after_days = 7   # default for `compress`
 
 # [smb]
 # host = "nas.local"
@@ -148,6 +149,15 @@ keep_days = 90            # default for `cleanup`
     "RetentionFile": {
       "type": "object",
       "properties": {
+        "compress_after_days": {
+          "description": "Default for `compress --after-days`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
         "keep_days": {
           "description": "Default for `cleanup --keep-days`.",
           "type": [

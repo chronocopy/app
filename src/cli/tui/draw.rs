@@ -303,7 +303,7 @@ R          read again, or connect again
 Esc        stop the running command
 q          quit
 
-cleanup and purge delete from the NAS and stay on the command line.";
+cleanup, compress and purge delete and stay on the command line.";
 
 fn dialog(frame: &mut Frame, dialog: &mut Dialog, running: Option<&Running>, when: &str) {
     let height = if dialog.step == Step::Target { 9 } else { frame.area().height * 4 / 5 };

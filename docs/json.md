@@ -639,6 +639,111 @@ The `diff` command prints the same document as `backup` does, but with the schem
 ```
 
 
+## `chronocopy.compress/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CompressReport",
+  "type": "object",
+  "properties": {
+    "after_days": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "files": {
+      "description": "The files that lose such a version.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileKey"
+      }
+    },
+    "freed": {
+      "description": "Stored files removed, and the space that frees.",
+      "$ref": "#/$defs/Count"
+    },
+    "snapshots_removed": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SnapshotId"
+      }
+    },
+    "versions_removed": {
+      "description": "File versions that no remaining snapshot holds, so they cannot be restored any more.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "dry_run",
+    "after_days",
+    "snapshots_removed",
+    "versions_removed",
+    "files",
+    "freed",
+    "warnings"
+  ],
+  "$defs": {
+    "Count": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "bytes"
+      ]
+    },
+    "FileKey": {
+      "description": "Identity of a backed-up file.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceName"
+        }
+      },
+      "required": [
+        "source",
+        "path"
+      ]
+    },
+    "RelPath": {
+      "type": "string"
+    },
+    "SnapshotId": {
+      "type": "string"
+    },
+    "SourceName": {
+      "type": "string"
+    }
+  }
+}
+```
+
+
 ## `chronocopy.purge/1`
 
 ```json
@@ -1391,7 +1496,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
           ]
         },
         {
-          "description": "`cleanup` or `purge`.",
+          "description": "`cleanup`, `compress` or `purge`.",
           "type": "string",
           "const": "maintenance"
         }
@@ -1473,6 +1578,14 @@ The `diff` command prints the same document as `backup` does, but with the schem
   "title": "ConfigReport",
   "type": "object",
   "properties": {
+    "compress_after_days": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
+    },
     "connected": {
       "description": "Whether `--connect` mounted the share and found a writable repository.",
       "type": "boolean"
