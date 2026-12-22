@@ -6,6 +6,8 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.0.10] - 2026-12-22
+
 ### Added
 
 - `chronocopy ui` opens a full-screen terminal window: browse the snapshots, their folders and each
