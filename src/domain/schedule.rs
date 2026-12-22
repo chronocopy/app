@@ -1,13 +1,93 @@
-//! The scheduled backup: how often it runs, and the launchd agent that says so.
+//! The scheduled backup: how often it runs, the launchd agent that says so, and the upkeep it can do.
 
 use std::str::FromStr;
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDateTime, Timelike};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 /// The name launchd knows the agent by.
 pub const LABEL: &str = "com.chronocopy.backup";
+
+/// The argument of the agent's `backup` that turns [`Upkeep`] on.
+pub const MAINTAIN: &str = "--maintain";
+
+/// The hour from which the agent file says that the scheduled runs also do [`Upkeep`]; `None` if they do not.
+pub fn maintenance_hour(plist: &str) -> Option<Hour> {
+    let flag = string(MAINTAIN);
+    let after = &plist[plist.find(&flag)? + flag.len()..];
+    let start = after.find("<string>")? + "<string>".len();
+    after[start..start + after[start..].find("</string>")?].parse().ok()
+}
+
+/// A full hour of the day in local time, before which there is no [`Upkeep`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Hour(u8);
+
+impl Hour {
+    /// What `--maintain` without a number means.
+    pub const DEFAULT: &str = "9";
+
+    pub fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl FromStr for Hour {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        text.parse().ok().filter(|hour| *hour < 24).map(Self).ok_or_else(|| "expected an hour from 0 to 23".into())
+    }
+}
+
+/// What `backup --maintain` does after the backup, to keep the history in bounds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Upkeep {
+    Compress,
+    Cleanup,
+}
+
+impl Upkeep {
+    /// In the order they run.
+    pub const ALL: [Self; 2] = [Self::Compress, Self::Cleanup];
+
+    /// The command that does it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Compress => "compress",
+            Self::Cleanup => "cleanup",
+        }
+    }
+
+    /// The line that a run writes to the log once it is done. `due` reads it back.
+    pub fn done(self) -> &'static str {
+        match self {
+            Self::Compress => "maintenance: compress done",
+            Self::Cleanup => "maintenance: cleanup done",
+        }
+    }
+
+    /// How many days one run of it lasts for. `cleanup` lists the whole repository, so it is rare.
+    fn every_days(self) -> i64 {
+        match self {
+            Self::Compress => 1,
+            Self::Cleanup => 7,
+        }
+    }
+
+    /// Whether the hour has come and no run of the last [`Self::every_days`] days, today included, has
+    /// done it. `now` is local time.
+    pub fn due(self, runs: &[LoggedRun], now: NaiveDateTime, from: Hour) -> bool {
+        let days_ago = |started: NaiveDateTime| (now.date() - started.date()).num_days();
+        let recent = |started| (0..self.every_days()).contains(&days_ago(started));
+        now.hour() >= from.0.into()
+            && !runs
+                .iter()
+                .any(|run| run.started.is_some_and(recent) && run.output.lines().any(|line| line == self.done()))
+    }
+}
 
 /// Hours between runs. It divides the day, so runs fall at the same times every day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +96,11 @@ pub struct Every(u8);
 impl Every {
     pub fn hours(self) -> u8 {
         self.0
+    }
+
+    /// The hour of the last scheduled run of a day.
+    pub fn last_hour(self) -> u8 {
+        24 - self.0
     }
 
     /// The `StartCalendarInterval` value, which unlike `StartInterval` catches up after sleep.
@@ -115,17 +200,19 @@ pub struct LoggedRun {
     pub outcome: RunOutcome,
 }
 
-/// The runs in the log, oldest first. A run starts at a `--- <local time>` line, which `backup --timestamp`
-/// prints, and lasts until the next one.
+/// The time of a `--- <local time>` line, which `backup --timestamp` prints at the start of a run.
+pub fn stamp(line: &str) -> Option<NaiveDateTime> {
+    line.strip_prefix("--- ").and_then(|time| NaiveDateTime::parse_from_str(time, "%Y-%m-%d %H:%M:%S").ok())
+}
+
+/// The runs in the log, oldest first. A run starts at a [`stamp`] line and lasts until the next one.
 pub fn runs(log: &str) -> Vec<LoggedRun> {
     let mut runs: Vec<(Option<NaiveDateTime>, Vec<&str>)> = vec![];
     for line in log.lines() {
-        let stamp =
-            line.strip_prefix("--- ").and_then(|time| NaiveDateTime::parse_from_str(time, "%Y-%m-%d %H:%M:%S").ok());
-        match (stamp, runs.last_mut()) {
+        match (stamp(line), runs.last_mut()) {
             (None, Some((_, lines))) => lines.push(line),
             (None, None) => runs.push((None, vec![line])),
-            (Some(_), _) => runs.push((stamp, vec![])),
+            (started @ Some(_), _) => runs.push((started, vec![])),
         }
     }
     let outcome = |lines: &[&str]| {
@@ -167,6 +254,51 @@ mod tests {
     fn an_empty_log_has_no_runs() {
         assert!(runs("").is_empty());
         assert_eq!(runs("--- 2026-12-21 09:00:00\n").len(), 1);
+    }
+
+    /// A time on a day of December 2026.
+    fn at(day: u32, hour: u32, minute: u32) -> NaiveDateTime {
+        chrono::NaiveDate::from_ymd_opt(2026, 12, day).unwrap().and_hms_opt(hour, minute, 0).unwrap()
+    }
+
+    #[test]
+    fn upkeep_is_due_once_its_last_run_is_old_enough() {
+        let (now, from) = (at(22, 12, 0), Hour(0));
+        let ran = |day: u32, line: &str| runs(&format!("--- 2026-12-{day:02} 23:00:00\nCopied: 0 files\n{line}\n"));
+        let due = |upkeep: Upkeep, day, line: &str| upkeep.due(&ran(day, line), now, from);
+        let (compress, cleanup) = (Upkeep::Compress, Upkeep::Cleanup);
+
+        assert!(compress.due(&[], now, from) && cleanup.due(&runs("old output\n"), now, from));
+        assert!(!due(compress, 22, compress.done()));
+        assert!(due(compress, 21, compress.done()));
+        assert!(!due(cleanup, 16, cleanup.done()), "six days ago");
+        assert!(due(cleanup, 15, cleanup.done()), "seven days ago");
+        assert!(due(cleanup, 22, compress.done()), "each has its own line");
+        assert!(due(compress, 22, &format!("old version   docs/{}", compress.done())), "only a whole line counts");
+    }
+
+    #[test]
+    fn upkeep_waits_for_its_hour() {
+        let nine: Hour = Hour::DEFAULT.parse().unwrap();
+        for upkeep in Upkeep::ALL {
+            let due = |hour, minute| upkeep.due(&[], at(22, hour, minute), nine);
+            assert!(!due(0, 0) && !due(8, 59));
+            assert!(due(9, 0) && due(18, 30), "a run that comes late still does it");
+        }
+        assert_eq!(["0", "23"].map(|hour| hour.parse().map(Hour::get)), [Ok(0), Ok(23)]);
+        for wrong in ["24", "-1", "13:00", ""] {
+            assert!(wrong.parse::<Hour>().is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn the_agent_tells_from_which_hour_it_maintains() {
+        let command = |extra: &[&str]| {
+            let command: Vec<String> = ["/x", "backup"].iter().chain(extra).map(ToString::to_string).collect();
+            agent(&command, "/log", Every(1))
+        };
+        assert_eq!(maintenance_hour(&command(&[MAINTAIN, "13"])), Some(Hour(13)));
+        assert_eq!(maintenance_hour(&command(&["--no-progress"])), None);
     }
 
     #[test]

@@ -6,6 +6,8 @@
 
 - Only `cleanup`, `compress` and `purge` delete anything on the NAS. Run them with `--dry-run --json` first, show the
   result to the person, and only then repeat with `--yes`.
+- `schedule install --maintain` makes the scheduled runs `compress` and `cleanup` without asking. Use it only if the
+  person asked for that.
 - `restore` writes only into its `--to` folder and never touches the originals, so it needs no confirmation.
 - Without a terminal chronocopy never prompts: it exits with code 4 and names the flag to add.
 
@@ -102,6 +104,9 @@ Options:
 
       --timestamp
           Print the start time on stderr first and show no progress, for log files
+
+      --maintain [<HOUR>]
+          Then run `compress` once a day and `cleanup` once a week, from this hour on (9 if none is given); both delete without asking
 
   -h, --help
           Print help
@@ -562,11 +567,14 @@ Options:
 
           [default: 1]
 
-      --dry-run
-          Show what would happen and change nothing
+      --maintain [<HOUR>]
+          Also run `compress` once a day and `cleanup` once a week, from this hour on (9 if none is given); both delete without asking
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
+
+      --dry-run
+          Show what would happen and change nothing
 
       --json
           Print the result as one JSON document on stdout
@@ -1456,6 +1464,13 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "stale"
       ]
     },
+    "Hour": {
+      "description": "A full hour of the day in local time, before which there is no [`Upkeep`].",
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    },
     "NasStatus": {
       "type": "object",
       "properties": {
@@ -1543,6 +1558,17 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "loaded": {
           "description": "launchd has the agent loaded, so it will run.",
           "type": "boolean"
+        },
+        "maintain_hour": {
+          "description": "The local hour from which the runs also `compress` and `cleanup`; `null` if they never do.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Hour"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "plist": {
           "description": "The agent file.",
@@ -3141,6 +3167,24 @@ The `diff` command prints the same document as `backup` does, but with the schem
       "description": "Where the output of the runs goes.",
       "type": "string"
     },
+    "maintain": {
+      "description": "What the runs do after the backup, deleting from the NAS without asking; empty without `--maintain`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Upkeep"
+      }
+    },
+    "maintain_hour": {
+      "description": "The local hour before which they do not; `null` without `--maintain`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Hour"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "plist": {
       "description": "The agent file.",
       "type": "string"
@@ -3158,9 +3202,27 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "command",
     "log",
     "every_hours",
+    "maintain",
     "agent",
     "warnings"
-  ]
+  ],
+  "$defs": {
+    "Hour": {
+      "description": "A full hour of the day in local time, before which there is no [`Upkeep`].",
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    },
+    "Upkeep": {
+      "description": "What `backup --maintain` does after the backup, to keep the history in bounds.",
+      "type": "string",
+      "enum": [
+        "compress",
+        "cleanup"
+      ]
+    }
+  }
 }
 ```
 
@@ -3214,6 +3276,17 @@ The `diff` command prints the same document as `backup` does, but with the schem
       "description": "launchd has the agent loaded, so it will run.",
       "type": "boolean"
     },
+    "maintain_hour": {
+      "description": "The local hour from which the runs also `compress` and `cleanup`; `null` if they never do.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Hour"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "plist": {
       "description": "The agent file.",
       "type": "string"
@@ -3230,7 +3303,16 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "installed",
     "loaded",
     "warnings"
-  ]
+  ],
+  "$defs": {
+    "Hour": {
+      "description": "A full hour of the day in local time, before which there is no [`Upkeep`].",
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    }
+  }
 }
 ```
 
@@ -3429,6 +3511,19 @@ chronocopy schedule install --every 4
 chronocopy schedule status
 chronocopy schedule log --failed
 chronocopy schedule uninstall
+```
+
+## Free space on a schedule
+
+With `--maintain` the scheduled runs also do `compress` once a day and `cleanup` once a week, as far as
+`retention` in the config says how. They do so from 09:00 on, or from the hour you give, as in `--maintain 13`;
+a run that could not happen then, because the Mac slept or the NAS was out of reach, is made up by a later one. Both then delete from the NAS without asking, so look at the dry runs
+first, and set it up only if the person asked for it.
+
+```bash
+chronocopy compress --dry-run
+chronocopy cleanup --dry-run
+chronocopy schedule install --maintain
 ```
 
 ## Let scheduled runs reach your folders

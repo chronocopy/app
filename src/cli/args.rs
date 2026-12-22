@@ -4,7 +4,11 @@ use std::{path::PathBuf, time::Duration};
 
 use clap::{ArgAction, Args, Parser, Subcommand};
 
-use crate::domain::{dates::DateSpec, duration, schedule::Every};
+use crate::domain::{
+    dates::DateSpec,
+    duration,
+    schedule::{Every, Hour},
+};
 
 const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
@@ -67,6 +71,11 @@ pub enum Command {
         /// Print the start time on stderr first and show no progress, for log files
         #[arg(long)]
         timestamp: bool,
+        /// Then run `compress` once a day and `cleanup` once a week, from this hour on (9 if none is given);
+        /// both delete without asking
+        #[arg(long, value_name = "HOUR", num_args = 0..=1, default_missing_value = Hour::DEFAULT)]
+        #[arg(value_parser = str::parse::<Hour>, requires = "timestamp", conflicts_with = "dry_run")]
+        maintain: Option<Hour>,
     },
     /// Show what the next backup would copy, without changing anything
     Diff(BackupArgs),
@@ -204,6 +213,11 @@ pub enum ScheduleCommand {
         /// Hours between runs: 1, 2, 3, 4, 6, 8, 12 or 24
         #[arg(long, value_name = "N", default_value = "1", value_parser = str::parse::<Every>)]
         every: Every,
+        /// Also run `compress` once a day and `cleanup` once a week, from this hour on (9 if none is given);
+        /// both delete without asking
+        #[arg(long, value_name = "HOUR", num_args = 0..=1, default_missing_value = Hour::DEFAULT)]
+        #[arg(value_parser = str::parse::<Hour>)]
+        maintain: Option<Hour>,
         #[arg(long, help = DRY_RUN)]
         dry_run: bool,
     },

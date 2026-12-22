@@ -8,10 +8,16 @@ use chrono::{DateTime, FixedOffset, Local, TimeZone};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::report;
+use super::{maintain, report};
 use crate::{
-    domain::schedule::{self, Every, RunOutcome},
-    infra::launchd::{self, LogTail},
+    domain::{
+        failure::{Code, Failure},
+        schedule::{self, Every, Hour, RunOutcome, Upkeep},
+    },
+    infra::{
+        config::Config,
+        launchd::{self, LogTail},
+    },
 };
 
 #[derive(Debug)]
@@ -19,6 +25,8 @@ pub struct Options {
     pub config: PathBuf,
     pub no_mount: bool,
     pub every: Every,
+    /// The hour from which the runs also do upkeep.
+    pub maintain: Option<Hour>,
     pub dry_run: bool,
 }
 
@@ -32,6 +40,10 @@ pub struct ScheduleInstallReport {
     /// Where the output of the runs goes.
     pub log: String,
     pub every_hours: u8,
+    /// What the runs do after the backup, deleting from the NAS without asking; empty without `--maintain`.
+    pub maintain: Vec<Upkeep>,
+    /// The local hour before which they do not; `null` without `--maintain`.
+    pub maintain_hour: Option<Hour>,
     /// The content of the agent file.
     pub agent: String,
     pub warnings: Vec<String>,
@@ -55,6 +67,8 @@ pub struct Scheduler {
     pub installed: bool,
     /// launchd has the agent loaded, so it will run.
     pub loaded: bool,
+    /// The local hour from which the runs also `compress` and `cleanup`; `null` if they never do.
+    pub maintain_hour: Option<Hour>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -107,13 +121,29 @@ fn text_of(path: &Path) -> Result<String> {
     path.to_str().map(Into::into).with_context(|| format!("{} is not valid UTF-8", path.display()))
 }
 
-pub fn install(options: &Options) -> Result<ScheduleInstallReport> {
+pub fn install(options: &Options, config: &Config) -> Result<ScheduleInstallReport> {
+    let upkeep = options.maintain.map_or_else(Vec::new, |_| maintain::configured(config));
+    if let Some(hour) = options.maintain {
+        if upkeep.is_empty() {
+            let hint =
+                "Set retention.compress_after_days or retention.keep_days in the config, or leave out --maintain.";
+            return Err(Failure::new(Code::Usage, "--maintain has nothing to do", hint).into());
+        }
+        let (every, last) = (options.every.hours(), options.every.last_hour());
+        if hour.get() > last {
+            let message = format!("with --every {every} the last run of a day is at {last:02}:00");
+            let hint = format!("Pass --maintain {last} or an earlier hour, or run more often.");
+            return Err(Failure::new(Code::Usage, message, hint).into());
+        }
+    }
     // Not resolved through symlinks, so that an upgrade behind a link is picked up.
     let program = std::env::current_exe().context("cannot tell where chronocopy is")?;
-    let config = std::path::absolute(&options.config).context("invalid config path")?;
-    let mut command = vec![text_of(&program)?, "--config".into(), text_of(&config)?];
+    let config_path = std::path::absolute(&options.config).context("invalid config path")?;
+    let mut command = vec![text_of(&program)?, "--config".into(), text_of(&config_path)?];
     command.extend(options.no_mount.then(|| "--no-mount".into()));
     command.extend(["backup".into(), "--timestamp".into(), "--no-progress".into()]);
+    let flag = |hour: Hour| [schedule::MAINTAIN.into(), hour.get().to_string()];
+    command.extend(options.maintain.into_iter().flat_map(flag));
 
     let paths = launchd::paths()?;
     let log = text_of(&paths.log)?;
@@ -127,6 +157,8 @@ pub fn install(options: &Options) -> Result<ScheduleInstallReport> {
         command,
         log,
         every_hours: options.every.hours(),
+        maintain: upkeep,
+        maintain_hour: options.maintain,
         agent,
         warnings: launchd::signature_warning(&program).into_iter().collect(),
     })
@@ -139,7 +171,7 @@ pub fn uninstall() -> Result<ScheduleUninstallReport> {
 }
 
 const REPLACED: &str = "chronocopy was replaced after the schedule was installed, so macOS may stop the next run. \
-                        Run `chronocopy schedule install` again, with the same `--every` and `--no-mount`.";
+                        Run `chronocopy schedule install` again, with the same `--every`, `--no-mount` and `--maintain`.";
 
 /// The agent file and launchd's view of it. If `launchctl` cannot be asked, the agent counts as not
 /// loaded and a warning says why: this must not stop `status`.
@@ -150,7 +182,9 @@ pub fn scheduler() -> Result<(Scheduler, Option<String>)> {
         Err(error) => (false, Some(format!("cannot tell whether the scheduled backup is loaded: {error:#}"))),
     };
     let warning = warning.or_else(|| launchd::program_replaced(&paths).then(|| REPLACED.into()));
-    Ok((Scheduler { plist: text_of(&paths.plist)?, installed: paths.plist.exists(), loaded }, warning))
+    let maintain_hour = std::fs::read_to_string(&paths.plist).ok().and_then(|plist| schedule::maintenance_hour(&plist));
+    let installed = paths.plist.exists();
+    Ok((Scheduler { plist: text_of(&paths.plist)?, installed, loaded, maintain_hour }, warning))
 }
 
 pub fn status() -> Result<ScheduleStatusReport> {

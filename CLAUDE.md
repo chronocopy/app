@@ -54,7 +54,8 @@ Dependencies only point downwards.
 ## Safety rules no change may break
 
 - Nothing is deleted from the NAS except by `cleanup`, `compress` and `purge`, and none of them deletes
-  anything if a manifest is unreadable.
+  anything if a manifest is unreadable. `backup --maintain`, which only runs `compress` and `cleanup`, is
+  the person's `--yes` for them, given at `schedule install --maintain`.
 - `restore` writes only under `--to`, never into a source folder, and never follows a symlink there.
 - A failed or interrupted backup writes no snapshot.
 - A missing or unreadable source never looks like a deletion.

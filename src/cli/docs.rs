@@ -34,6 +34,8 @@ copies only what changed, and restores any file, folder or whole backup as it wa
 const SAFETY: &str = "\
 - Only `cleanup`, `compress` and `purge` delete anything on the NAS. Run them with `--dry-run --json` first, show the
   result to the person, and only then repeat with `--yes`.
+- `schedule install --maintain` makes the scheduled runs `compress` and `cleanup` without asking. Use it only if the
+  person asked for that.
 - `restore` writes only into its `--to` folder and never touches the originals, so it needs no confirmation.
 - Without a terminal chronocopy never prompts: it exits with code 4 and names the flag to add.
 ";

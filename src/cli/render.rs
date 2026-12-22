@@ -27,7 +27,7 @@ use crate::{
     },
     domain::{
         duration,
-        schedule::{LABEL, RunOutcome},
+        schedule::{Hour, LABEL, RunOutcome, Upkeep},
         size,
         types::Store,
     },
@@ -541,8 +541,20 @@ impl Text for EvaluateReport {
 
 impl Text for ScheduleInstallReport {
     fn text(&self) -> String {
+        let upkeep: Vec<_> = self
+            .maintain
+            .iter()
+            .map(|upkeep| match upkeep {
+                Upkeep::Compress => "`compress` once a day",
+                Upkeep::Cleanup => "`cleanup` once a week",
+            })
+            .collect();
+        let maintenance = self.maintain_hour.map_or_else(String::new, |hour| {
+            let (hour, upkeep) = (hour.get(), upkeep.join(" and "));
+            format!("After the backup, from {hour:02}:00 on, it runs {upkeep}, deleting from the NAS without asking.\n")
+        });
         if self.dry_run {
-            return format!("Would write {}:\n\n{}", self.plist, self.agent);
+            return format!("Would write {}:\n\n{}{maintenance}", self.plist, self.agent);
         }
         let often = match self.every_hours {
             1 => "every hour".into(),
@@ -551,7 +563,7 @@ impl Text for ScheduleInstallReport {
         let program = self.command.first().map(String::as_str).unwrap_or_default();
         format!(
             "Installed {}\n\
-             {program} now backs up {often}; the output goes to {}\n\n\
+             {program} now backs up {often}; the output goes to {}\n{maintenance}\n\
              Run it now:  launchctl kickstart gui/$(id -u)/{LABEL}\n\
              If the log says that a source was skipped, give chronocopy Full Disk Access under\n\
              System Settings → Privacy & Security.\n",
@@ -563,9 +575,14 @@ impl Text for ScheduleInstallReport {
 impl Scheduler {
     fn text(&self) -> String {
         let file = short(&self.plist);
+        let (with, flag) = self.maintain_hour.map(Hour::get).map_or_else(Default::default, |hour| {
+            (format!(", with maintenance from {hour:02}:00"), format!(" --maintain {hour}"))
+        });
         match (self.installed, self.loaded) {
-            (true, true) => format!("Scheduler  installed and loaded  ({file})"),
-            (true, false) => "Scheduler  installed but not loaded; run `chronocopy schedule install` to load it".into(),
+            (true, true) => format!("Scheduler  installed and loaded{with}  ({file})"),
+            (true, false) => {
+                format!("Scheduler  installed but not loaded; run `chronocopy schedule install{flag}` to load it")
+            }
             (false, false) => "Scheduler  not installed; run `chronocopy schedule install`".into(),
             (false, true) => {
                 "Scheduler  loaded, but the agent file is missing; run `chronocopy schedule install` again".into()
@@ -592,7 +609,10 @@ impl Text for ScheduleLogReport {
         } else if self.runs.is_empty() {
             line!(out, "None of the {} runs in {file} ended in an error.", self.total_runs);
         }
-        for run in &self.runs {
+        for (index, run) in self.runs.iter().enumerate() {
+            if index > 0 {
+                line!(out);
+            }
             let start = run
                 .started
                 .as_ref()
@@ -700,7 +720,7 @@ mod tests {
         };
         assert_eq!(
             report.text(),
-            "--- (no start time)\nfine\n--- (no start time)  failed\nerror: no\nsecond ?[31mline\n"
+            "--- (no start time)\nfine\n\n--- (no start time)  failed\nerror: no\nsecond ?[31mline\n"
         );
         let none = ScheduleLogReport { runs: vec![], ..report };
         assert!(none.text().contains("None of the 2 runs"), "{}", none.text());
@@ -708,7 +728,13 @@ mod tests {
 
     #[test]
     fn the_scheduler_text_tells_what_to_do() {
-        let text = |installed, loaded| Scheduler { plist: "/x/a.plist".into(), installed, loaded }.text();
+        let scheduler = |installed, loaded, hour: Option<&str>| {
+            let maintain_hour = hour.map(|hour| hour.parse().unwrap());
+            Scheduler { plist: "/x/a.plist".into(), installed, loaded, maintain_hour }
+        };
+        let text = |installed, loaded| scheduler(installed, loaded, None).text();
+        assert!(scheduler(true, true, Some("9")).text().contains("with maintenance from 09:00"));
+        assert!(scheduler(true, false, Some("13")).text().contains("schedule install --maintain 13"));
         assert!(text(true, true).contains("installed and loaded") && text(true, true).contains("/x/a.plist"));
         assert!(text(true, false).contains("not loaded") && text(true, false).contains("schedule install"));
         assert!(text(false, false).contains("not installed"));
