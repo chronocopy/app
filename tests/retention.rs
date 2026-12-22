@@ -1,19 +1,33 @@
-//! `cleanup` over months of history, with chosen dates.
+//! `cleanup` and `compress` over months of history, with chosen dates.
 
 mod support;
 
-use chrono::{DateTime, TimeDelta, Utc};
-use chronocopy::commands::{backup, cleanup};
+use chrono::{DateTime, Days, Local, TimeDelta, Utc};
+use chronocopy::commands::{backup, cleanup, compress};
 use support::Env;
 
 fn days_ago(days: i64) -> DateTime<Utc> {
     Utc::now() - TimeDelta::days(days)
 }
 
-fn back_up(env: &Env, days: i64) {
-    let options =
-        backup::Options { dry_run: false, rehash: false, strict: false, break_lock: false, now: days_ago(days) };
+/// A time of a local day, so that several backups are sure to share the day.
+fn at(days: u64, hour: u32) -> DateTime<Utc> {
+    let day = Local::now().date_naive() - Days::new(days);
+    day.and_hms_opt(hour, 0, 0).unwrap().and_local_timezone(Local).unwrap().to_utc()
+}
+
+fn back_up_at(env: &Env, now: DateTime<Utc>) {
+    let options = backup::Options { dry_run: false, rehash: false, strict: false, break_lock: false, now };
     backup::run(&env.session(), options).unwrap();
+}
+
+fn back_up(env: &Env, days: i64) {
+    back_up_at(env, days_ago(days));
+}
+
+fn squeeze(env: &Env, after_days: u32, dry_run: bool) -> compress::CompressReport {
+    let options = compress::Options { after_days: Some(after_days), dry_run, break_lock: false, now: Utc::now() };
+    compress::run(&env.session(), options).unwrap()
 }
 
 fn clean(env: &Env, keep_days: u32, dry_run: bool) -> cleanup::CleanupReport {
@@ -69,4 +83,58 @@ fn a_deleted_file_is_kept_for_the_period_after_its_deletion() {
     assert_eq!(report.snapshots_removed.len(), 1);
     env.run(&["check"]).exits(0);
     assert!(env.run(&["--json", "ls", "--deleted"]).json()["files"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn an_older_day_is_reduced_to_its_last_snapshot() {
+    let env = Env::new();
+    env.write("docs/a.txt", "morning");
+    back_up_at(&env, at(10, 9));
+    env.write("docs/a.txt", "noon, longer");
+    env.write("docs/brief.txt", "made and deleted that day");
+    back_up_at(&env, at(10, 12));
+    env.write("docs/a.txt", "the end of that day");
+    env.remove("docs/brief.txt");
+    back_up_at(&env, at(10, 15));
+    env.write("docs/a.txt", "the day after");
+    back_up_at(&env, at(9, 9));
+
+    assert!(squeeze(&env, 10, false).snapshots_removed.is_empty(), "that day still keeps everything");
+    let preview = squeeze(&env, 7, true);
+    assert_eq!(preview.snapshots_removed.len(), 2);
+    assert_eq!(preview.versions_removed, 2);
+    assert_eq!(preview.files.iter().map(ToString::to_string).collect::<Vec<_>>(), ["docs/a.txt"]);
+    assert_eq!((env.count("snapshots"), env.count("objects")), (4, 5), "a dry run changes nothing");
+
+    let report = squeeze(&env, 7, false);
+    assert_eq!(report.freed.files, 2);
+    assert_eq!((env.count("snapshots"), env.count("objects")), (2, 3));
+    env.run(&["check"]).exits(0);
+
+    let date = at(10, 9).with_timezone(&Local).format("%Y-%m-%d").to_string();
+    env.run(&["restore", "--date", &date, "--to", &env.to("out")]).exits(0);
+    assert_eq!(env.read("out/docs/a.txt"), "the end of that day");
+    let deleted = env.run(&["--json", "ls", "--deleted"]).json();
+    assert_eq!(deleted["files"][0]["path"], "brief.txt");
+    assert!(squeeze(&env, 7, false).snapshots_removed.is_empty());
+}
+
+#[test]
+fn compress_takes_the_days_from_the_config_and_drops_a_current_copy_that_nothing_names() {
+    let env = Env::new();
+    let settings = "[large_files]\ndefault_limit = \"10B\"\n[retention]\ncompress_after_days = 3\n";
+    env.configure(settings);
+    env.write("dev/big.bin", "far more than ten bytes");
+    env.write("dev/a.txt", "a");
+    back_up_at(&env, at(10, 9));
+    // The line goes into the last source, `dev`, which then leaves the large file out.
+    env.configure(&format!("include = [\"*.txt\"]\n{settings}"));
+    env.write("dev/a.txt", "a2");
+    back_up_at(&env, at(10, 15));
+    assert_eq!(env.count("current"), 1);
+
+    let report = env.run(&["--json", "compress", "--yes"]).exits(0).json();
+    assert_eq!((&report["after_days"], &report["versions_removed"]), (&3.into(), &2.into()));
+    assert_eq!(env.count("current"), 0);
+    env.run(&["check"]).exits(0);
 }

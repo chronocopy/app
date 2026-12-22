@@ -15,6 +15,7 @@ Commands:
   status     Compare local sizes with what is on the NAS
   check      Re-hash the stored files and report missing or damaged ones
   cleanup    Delete history older than the retention period
+  compress   Keep only the last snapshot of each older day
   purge      Remove matching files from every snapshot of this host
   snapshots  List the snapshots of this host
   ls         List files as they were at a date
@@ -187,6 +188,39 @@ Options:
 
       --yes
           Needed when there is no terminal; with one, cleanup does not ask
+
+      --break-lock
+          Clear locks left by crashed runs; look at `chronocopy ps` first
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy compress`
+
+```text
+Keep only the last snapshot of each older day
+
+Usage: chronocopy compress [OPTIONS]
+
+Options:
+      --after-days <N>
+          Days before today that keep every snapshot [default: retention.compress_after_days]
+
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --dry-run
+          Show what would happen and change nothing
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+      --yes
+          Needed when there is no terminal; with one, compress does not ask
 
       --break-lock
           Clear locks left by crashed runs; look at `chronocopy ps` first

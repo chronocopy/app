@@ -30,7 +30,7 @@ fn leave_an_orphan(env: &Env) -> std::path::PathBuf {
 }
 
 #[test]
-fn cleanup_and_purge_delete_nothing_while_a_manifest_cannot_be_read() {
+fn maintenance_deletes_nothing_while_a_manifest_cannot_be_read() {
     let env = Env::new();
     env.write("docs/a.txt", "first");
     env.run(&["backup"]).exits(0);
@@ -43,7 +43,11 @@ fn cleanup_and_purge_delete_nothing_while_a_manifest_cannot_be_read() {
     fs::write(&snapshot, "not a manifest").unwrap();
     let before = (env.count("objects"), env.count("snapshots"), env.count("inventory"));
 
-    for arguments in [&["cleanup", "--keep-days", "1", "--yes"][..], &["purge", "--yes", "docs"]] {
+    for arguments in [
+        &["cleanup", "--keep-days", "1", "--yes"][..],
+        &["compress", "--after-days", "0", "--yes"],
+        &["purge", "--yes", "docs"],
+    ] {
         let run = env.run(arguments).exits(1);
         assert!(run.err.contains("cannot read manifest"), "{}", run.err);
         assert_eq!((env.count("objects"), env.count("snapshots"), env.count("inventory")), before);
@@ -162,7 +166,11 @@ fn the_old_command_names_are_gone_and_maintenance_respects_locks() {
 
     let lock = "{\"host\":\"othermac\",\"pid\":1,\"started_at\":\"2026-12-20T00:00:00Z\"}";
     env.write("nas/repo/locks/othermac.lock", lock);
-    for arguments in [&["cleanup", "--keep-days", "1", "--yes"][..], &["purge", "--yes", "docs"]] {
+    for arguments in [
+        &["cleanup", "--keep-days", "1", "--yes"][..],
+        &["compress", "--after-days", "0", "--yes"],
+        &["purge", "--yes", "docs"],
+    ] {
         let run = env.run(&[&["--json"], arguments].concat()).exits(1);
         assert_eq!(run.json()["code"], "locked", "{arguments:?}");
     }

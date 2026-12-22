@@ -4,7 +4,7 @@
 
 ## Safety rules
 
-- Only `cleanup` and `purge` delete anything on the NAS. Run them with `--dry-run --json` first, show the
+- Only `cleanup`, `compress` and `purge` delete anything on the NAS. Run them with `--dry-run --json` first, show the
   result to the person, and only then repeat with `--yes`.
 - `restore` writes only into its `--to` folder and never touches the originals, so it needs no confirmation.
 - Without a terminal chronocopy never prompts: it exits with code 4 and names the flag to add.
@@ -37,6 +37,7 @@ Commands:
   status     Compare local sizes with what is on the NAS
   check      Re-hash the stored files and report missing or damaged ones
   cleanup    Delete history older than the retention period
+  compress   Keep only the last snapshot of each older day
   purge      Remove matching files from every snapshot of this host
   snapshots  List the snapshots of this host
   ls         List files as they were at a date
@@ -209,6 +210,39 @@ Options:
 
       --yes
           Needed when there is no terminal; with one, cleanup does not ask
+
+      --break-lock
+          Clear locks left by crashed runs; look at `chronocopy ps` first
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy compress`
+
+```text
+Keep only the last snapshot of each older day
+
+Usage: chronocopy compress [OPTIONS]
+
+Options:
+      --after-days <N>
+          Days before today that keep every snapshot [default: retention.compress_after_days]
+
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --dry-run
+          Show what would happen and change nothing
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+      --yes
+          Needed when there is no terminal; with one, compress does not ask
 
       --break-lock
           Clear locks left by crashed runs; look at `chronocopy ps` first
@@ -869,6 +903,7 @@ iso = "0"
 
 [retention]
 keep_days = 90            # default for `cleanup`
+compress_after_days = 7   # default for `compress`
 
 # [smb]
 # host = "nas.local"
@@ -980,6 +1015,15 @@ keep_days = 90            # default for `cleanup`
     "RetentionFile": {
       "type": "object",
       "properties": {
+        "compress_after_days": {
+          "description": "Default for `compress --after-days`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
         "keep_days": {
           "description": "Default for `cleanup --keep-days`.",
           "type": [
@@ -1690,6 +1734,111 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "keep_days",
     "snapshots_removed",
     "deleted_files_expired",
+    "freed",
+    "warnings"
+  ],
+  "$defs": {
+    "Count": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "bytes"
+      ]
+    },
+    "FileKey": {
+      "description": "Identity of a backed-up file.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceName"
+        }
+      },
+      "required": [
+        "source",
+        "path"
+      ]
+    },
+    "RelPath": {
+      "type": "string"
+    },
+    "SnapshotId": {
+      "type": "string"
+    },
+    "SourceName": {
+      "type": "string"
+    }
+  }
+}
+```
+
+
+## `chronocopy.compress/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CompressReport",
+  "type": "object",
+  "properties": {
+    "after_days": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "files": {
+      "description": "The files that lose such a version.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileKey"
+      }
+    },
+    "freed": {
+      "description": "Stored files removed, and the space that frees.",
+      "$ref": "#/$defs/Count"
+    },
+    "snapshots_removed": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SnapshotId"
+      }
+    },
+    "versions_removed": {
+      "description": "File versions that no remaining snapshot holds, so they cannot be restored any more.",
+      "type": "integer",
+      "format": "uint",
+      "minimum": 0
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "dry_run",
+    "after_days",
+    "snapshots_removed",
+    "versions_removed",
+    "files",
     "freed",
     "warnings"
   ],
@@ -2495,7 +2644,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
           ]
         },
         {
-          "description": "`cleanup` or `purge`.",
+          "description": "`cleanup`, `compress` or `purge`.",
           "type": "string",
           "const": "maintenance"
         }
@@ -2577,6 +2726,14 @@ The `diff` command prints the same document as `backup` does, but with the schem
   "title": "ConfigReport",
   "type": "object",
   "properties": {
+    "compress_after_days": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
+    },
     "connected": {
       "description": "Whether `--connect` mounted the share and found a writable repository.",
       "type": "boolean"
@@ -3321,6 +3478,16 @@ would remove, and run it for real once you are happy with the list.
 chronocopy status
 chronocopy cleanup --keep-days 60 --dry-run
 chronocopy cleanup --keep-days 60
+```
+
+## Keep hourly snapshots for a week, then one a day
+
+`compress` keeps the last snapshot of each day older than the number you give, and deletes the file
+versions that only the other snapshots of that day held. Preview it first.
+
+```bash
+chronocopy compress --after-days 7 --dry-run
+chronocopy compress --after-days 7
 ```
 
 ## Remove something from all history

@@ -3,6 +3,7 @@
 pub mod backup;
 pub mod check;
 pub mod cleanup;
+pub mod compress;
 pub mod config_check;
 pub mod config_evaluate;
 pub mod config_init;

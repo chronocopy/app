@@ -149,6 +149,16 @@ chronocopy cleanup --keep-days 60 --dry-run
 chronocopy cleanup --keep-days 60
 ```
 
+## Keep hourly snapshots for a week, then one a day
+
+`compress` keeps the last snapshot of each day older than the number you give, and deletes the file
+versions that only the other snapshots of that day held. Preview it first.
+
+```bash
+chronocopy compress --after-days 7 --dry-run
+chronocopy compress --after-days 7
+```
+
 ## Remove something from all history
 
 Sometimes a file should never have been backed up in the first place. The `purge` command removes it

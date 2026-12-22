@@ -1,4 +1,4 @@
-//! Which stored files the manifests still need. `cleanup`, `purge`, `status` and `check` all ask here.
+//! Which stored files the manifests still need. `cleanup`, `compress`, `purge`, `status` and `check` all ask here.
 
 use std::collections::BTreeMap;
 

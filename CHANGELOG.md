@@ -6,6 +6,25 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-22
+
+### Added
+
+- `chronocopy compress` reduces each older day to its last snapshot, so that hourly detail is kept for
+  recent days only. `--after-days N` or `retention.compress_after_days` says how many days before today
+  stay whole, and `--dry-run` lists the files that would lose a version.
+
+### Fixed
+
+- `chronocopy schedule status`, `status` and the Log view of `ui` warn when the program was replaced after
+  the schedule was installed, because macOS may then stop the next run. Run `schedule install` again.
+
+### Changed
+
+- The Browse view of `chronocopy ui` is a two by two grid. The bottom left shows how many files the chosen
+  snapshot has, their size and how much of it is new, and the file versions moved to the bottom right, as
+  wide as the file list.
+
 ## [0.0.10] - 2026-12-22
 
 ### Added

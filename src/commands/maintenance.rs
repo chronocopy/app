@@ -1,4 +1,4 @@
-//! What `cleanup` and `purge` share: the whole repository in memory, changed and then written back.
+//! What `cleanup`, `compress` and `purge` share: the whole repository in memory, changed and then written back.
 
 use std::collections::BTreeMap;
 

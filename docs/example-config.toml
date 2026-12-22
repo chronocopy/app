@@ -30,6 +30,7 @@ iso = "0"
 
 [retention]
 keep_days = 90            # default for `cleanup`
+compress_after_days = 7   # default for `compress`
 
 # [smb]
 # host = "nas.local"

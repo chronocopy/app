@@ -240,6 +240,24 @@ impl Repo {
         Ok(found)
     }
 
+    /// Which of `files` are on the share, as `stored_files` would report them, without listing the whole
+    /// repository, which takes many minutes over SMB. Like that listing, it never goes through a symlink.
+    pub fn find<'a>(&self, files: impl IntoIterator<Item = &'a StoredFile>) -> Result<Vec<Found>> {
+        let mut found = Vec::new();
+        for file in files {
+            let path = self.path_of(file);
+            let metadata = match fs::symlink_metadata(&path) {
+                Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => continue,
+                metadata => metadata.with_context(|| format!("cannot look at {}", path.display()))?,
+            };
+            let mut folders = path.ancestors().skip(1).take_while(|folder| *folder != self.root);
+            if metadata.is_file() && folders.all(|folder| fs::symlink_metadata(folder).is_ok_and(|m| m.is_dir())) {
+                found.push(Found { file: file.clone(), size: metadata.len() });
+            }
+        }
+        Ok(found)
+    }
+
     pub fn remove(&self, file: &StoredFile) -> Result<()> {
         let path = self.path_of(file);
         ignore_missing(fs::remove_file(&path)).with_context(|| format!("cannot delete {}", path.display()))?;
@@ -427,6 +445,26 @@ mod tests {
         repo.remove(&object).unwrap();
         repo.remove(&object).unwrap();
         assert!(root.join("objects").exists() && root.join("current").exists());
+    }
+
+    #[test]
+    fn named_files_are_found_but_never_through_a_symlink() {
+        let (folder, repo) = repository();
+        let current = |path: &str| {
+            let key = FileKey::new(SourceName::parse("docs").unwrap(), RelPath::parse(path).unwrap());
+            StoredFile::Current(HostName::parse("h").unwrap(), key)
+        };
+        let outside = folder.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("x"), "not ours").unwrap();
+        fs::create_dir_all(repo.root().join("current/h/docs")).unwrap();
+        fs::write(repo.path_of(&current("there")), "x").unwrap();
+        std::os::unix::fs::symlink(&outside, repo.root().join("current/h/docs/link")).unwrap();
+        std::os::unix::fs::symlink(outside.join("x"), repo.path_of(&current("linked file"))).unwrap();
+
+        let asked = ["there", "gone", "there/below a file", "link/x", "linked file"].map(current);
+        let found: Vec<_> = repo.find(&asked).unwrap().into_iter().map(|found| found.file).collect();
+        assert_eq!(found, [current("there")]);
     }
 
     #[test]

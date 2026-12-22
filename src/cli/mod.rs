@@ -27,7 +27,7 @@ use self::{
 };
 use crate::{
     commands::{
-        backup, check, cleanup, config_check, config_evaluate, config_init, config_open, history, init,
+        backup, check, cleanup, compress, config_check, config_evaluate, config_init, config_open, history, init,
         progress::Progress,
         ps, purge, restore, schedule,
         session::{Link, Notifier, Session, quiet},
@@ -286,9 +286,14 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             emit(&context.showing_progress(!(no_progress || json)).with_session(|s| check::run(s, quick))?, json)
         }
         Command::Cleanup { keep_days, dry_run, yes, break_lock } => {
-            confirm::cleanup(dry_run, yes)?;
+            confirm::unattended("cleanup", dry_run, yes)?;
             let options = cleanup::Options { keep_days, dry_run, break_lock, now };
             emit(&context.with_session(|s| cleanup::run(s, options))?, json)
+        }
+        Command::Compress { after_days, dry_run, yes, break_lock } => {
+            confirm::unattended("compress", dry_run, yes)?;
+            let options = compress::Options { after_days, dry_run, break_lock, now };
+            emit(&context.with_session(|s| compress::run(s, options))?, json)
         }
         Command::Purge { patterns, exclude, dry_run, yes, break_lock } => {
             let options = purge::Options { selector: Selector::new(&patterns, &exclude)?, dry_run, break_lock };

@@ -18,10 +18,11 @@ fn needs_terminal(command: &str) -> Failure {
     )
 }
 
-/// `cleanup` never asks, but it does not delete without `--yes` when nobody could have seen the list.
-pub fn cleanup(dry_run: bool, yes: bool) -> Result<()> {
+/// `cleanup` and `compress` never ask, but they do not delete without `--yes` when nobody could have seen
+/// the list.
+pub fn unattended(command: &str, dry_run: bool, yes: bool) -> Result<()> {
     if !dry_run && !yes && !io::stdin().is_terminal() {
-        bail!(needs_terminal("cleanup"));
+        bail!(needs_terminal(command));
     }
     Ok(())
 }

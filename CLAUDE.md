@@ -53,8 +53,8 @@ Dependencies only point downwards.
 
 ## Safety rules no change may break
 
-- Nothing is deleted from the NAS except by `cleanup` and `purge`, and neither deletes anything if a
-  manifest is unreadable.
+- Nothing is deleted from the NAS except by `cleanup`, `compress` and `purge`, and none of them deletes
+  anything if a manifest is unreadable.
 - `restore` writes only under `--to`, never into a source folder, and never follows a symlink there.
 - A failed or interrupted backup writes no snapshot.
 - A missing or unreadable source never looks like a deletion.
@@ -62,7 +62,7 @@ Dependencies only point downwards.
 - Everything on the NAS is written to `tmp/` and renamed into place. A backup stores the files first,
   then the manifest, then the inventory.
 - Manifests come from a share that others write to: paths in them are not trusted.
-- Without a terminal nothing prompts, and `cleanup` and `purge` then need `--yes`.
+- Without a terminal nothing prompts, and `cleanup`, `compress` and `purge` then need `--yes`.
 
 Scripts depend on the output: JSON fields are only added within a schema version, and exit codes are
 never renumbered or reused.
