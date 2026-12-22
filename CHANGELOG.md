@@ -6,6 +6,8 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.0.12] - 2026-12-22
+
 ### Added
 
 - `chronocopy schedule install --maintain` makes the scheduled runs also run `compress` once a day and

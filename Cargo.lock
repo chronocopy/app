@@ -202,7 +202,7 @@ dependencies = [
 
 [[package]]
 name = "chronocopy"
-version = "0.0.11"
+version = "0.0.12"
 dependencies = [
  "anyhow",
  "blake3",
