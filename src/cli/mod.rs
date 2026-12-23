@@ -33,7 +33,7 @@ use crate::{
         progress::Progress,
         ps, purge, restore, schedule,
         session::{Link, Notifier, Session, quiet},
-        status,
+        speedtest, status,
     },
     domain::{
         failure::{Code, Exit, Failure},
@@ -369,6 +369,11 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             let report = init::run(&link, now);
             warn(link.close(notify));
             emit(&report?, json)
+        }
+        Command::Repo(RepoCommand::Speedtest { size, count, break_lock, no_progress }) => {
+            let options = speedtest::Options { size, rounds: count, break_lock, now };
+            let context = context.showing_progress(!(no_progress || json));
+            emit(&context.with_session(|s| speedtest::run(s, options))?, json)
         }
         Command::Schedule(ScheduleCommand::Install { every, maintain, dry_run }) => {
             let (config, no_mount) = (path.to_path_buf(), context.no_mount);

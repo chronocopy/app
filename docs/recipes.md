@@ -162,6 +162,17 @@ chronocopy cleanup --keep-days 60 --dry-run
 chronocopy cleanup --keep-days 60
 ```
 
+## Measure how fast the NAS is
+
+Write and read one large file and 1,000 small ones in the repository. Both speeds are shown separately,
+and the test files are deleted again. A scheduled backup that starts during the test fails as locked, and
+the next one runs as usual.
+
+```bash
+chronocopy repo speedtest
+chronocopy repo speedtest --size 1GB --count 4 --json
+```
+
 ## Keep hourly snapshots for a week, then one a day
 
 `compress` keeps the last snapshot of each day older than the number you give, and deletes the file

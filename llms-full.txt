@@ -488,7 +488,8 @@ Work with the repository
 Usage: chronocopy repo [OPTIONS] <COMMAND>
 
 Commands:
-  init  Create the repository on the NAS
+  init       Create the repository on the NAS
+  speedtest  Measure how fast the NAS takes and gives back one large file and 1,000 small ones
 
 Options:
       --config <FILE>
@@ -520,6 +521,43 @@ Options:
 
       --json
           Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy repo speedtest`
+
+```text
+Measure how fast the NAS takes and gives back one large file and 1,000 small ones
+
+Usage: chronocopy repo speedtest [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --size <SIZE>
+          Size of the large file; the small ones add up to the same
+
+          [default: 100MB]
+
+      --count <N>
+          Rounds to run, 1 to 8
+
+          [default: 2]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --break-lock
+          Clear a lock left by a crashed run; look at `chronocopy ps` first
+
+      --json
+          Print the result as one JSON document on stdout
+
+      --no-progress
+          Do not show the percentage and each file on stderr while it runs
 
   -h, --help
           Print help
@@ -2772,6 +2810,111 @@ The `diff` command prints the same document as `backup` does, but with the schem
 ```
 
 
+## `chronocopy.speedtest/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SpeedtestReport",
+  "type": "object",
+  "properties": {
+    "jobs": {
+      "description": "How many small files were written and read at a time.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "large": {
+      "$ref": "#/$defs/Measured"
+    },
+    "repository": {
+      "type": "string"
+    },
+    "small": {
+      "$ref": "#/$defs/Measured"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "repository",
+    "jobs",
+    "large",
+    "small",
+    "warnings"
+  ],
+  "$defs": {
+    "Measured": {
+      "type": "object",
+      "properties": {
+        "average": {
+          "description": "All bytes of all rounds over all their time; the seconds are those of an average round.",
+          "$ref": "#/$defs/Speed"
+        },
+        "file_size": {
+          "description": "Bytes in each file.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "runs": {
+          "description": "One for each round.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Speed"
+          }
+        }
+      },
+      "required": [
+        "files",
+        "file_size",
+        "runs",
+        "average"
+      ]
+    },
+    "Speed": {
+      "type": "object",
+      "properties": {
+        "read_bytes_per_second": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "read_seconds": {
+          "type": "number",
+          "format": "double"
+        },
+        "write_bytes_per_second": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "write_seconds": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "write_seconds",
+        "write_bytes_per_second",
+        "read_seconds",
+        "read_bytes_per_second"
+      ]
+    }
+  }
+}
+```
+
+
 ## `chronocopy.config-check/1`
 
 ```json
@@ -3601,6 +3744,17 @@ would remove, and run it for real once you are happy with the list.
 chronocopy status
 chronocopy cleanup --keep-days 60 --dry-run
 chronocopy cleanup --keep-days 60
+```
+
+## Measure how fast the NAS is
+
+Write and read one large file and 1,000 small ones in the repository. Both speeds are shown separately,
+and the test files are deleted again. A scheduled backup that starts during the test fails as locked, and
+the next one runs as usual.
+
+```bash
+chronocopy repo speedtest
+chronocopy repo speedtest --size 1GB --count 4 --json
 ```
 
 ## Keep hourly snapshots for a week, then one a day

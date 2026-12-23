@@ -31,7 +31,7 @@ pub struct Copied {
 const CHUNK: usize = 1 << 20;
 
 /// Reads to the end, handing on one chunk at a time.
-fn for_chunks<E>(
+pub(crate) fn for_chunks<E>(
     input: &mut File,
     read_failed: impl Fn(io::Error) -> E,
     mut each: impl FnMut(&[u8]) -> Result<(), E>,
@@ -119,32 +119,37 @@ pub fn copy_atomic(
 
 /// A file that is deleted again unless it is renamed into place.
 pub struct Temporary {
-    path: Option<PathBuf>,
+    // Before `removal`, so that it is closed first: a share that has just refused the data refuses to delete
+    // a file that is still open, and the file would stay behind.
     pub file: File,
+    removal: Removal,
 }
 
 impl Temporary {
     pub fn create(path: &Path) -> io::Result<Self> {
         let file = File::options().write(true).create_new(true).open(path)?;
-        Ok(Self { path: Some(path.into()), file })
+        Ok(Self { file, removal: Removal(Some(path.into())) })
+    }
+
+    /// Closes the file and keeps only the duty to delete it, for holding many files at once.
+    pub fn close(self) -> Removal {
+        self.removal
     }
 
     pub fn persist(mut self, target: &Path) -> io::Result<()> {
-        let Some(path) = &self.path else { return Ok(()) };
+        let Some(path) = &self.removal.0 else { return Ok(()) };
         fs::rename(path, target)?;
-        self.path = None;
+        self.removal.0 = None;
         Ok(())
     }
 }
 
-impl Drop for Temporary {
+/// Deletes the file at its path when dropped.
+pub struct Removal(Option<PathBuf>);
+
+impl Drop for Removal {
     fn drop(&mut self) {
-        if let Some(path) = &self.path {
-            // Closed before it is deleted: a share that has just refused the data refuses to delete a file
-            // that is still open, and the file would stay behind.
-            if let Ok(closed) = File::open("/dev/null") {
-                drop(std::mem::replace(&mut self.file, closed));
-            }
+        if let Some(path) = &self.0 {
             let _ = fs::remove_file(path);
         }
     }

@@ -8,6 +8,9 @@ All notable changes to chronocopy are listed here. The format follows
 
 ### Added
 
+- `chronocopy repo speedtest` measures how fast the NAS takes and gives back one large file and 1,000
+  small ones, and shows the two separately. `--size` sets the size of the large file, 100 MB if not given,
+  and `--count` the number of rounds, 2 if not given.
 - Tab completion for commands and flags in zsh, bash and fish. Homebrew sets it up with the program;
   otherwise `chronocopy completions <shell>` prints the script.
 
