@@ -222,6 +222,20 @@ Once the check passes, create the repository. You only have to do this one time.
 chronocopy repo init
 ```
 
+### How fast is it?
+
+To measure how fast the NAS takes and gives back data, run:
+
+```bash
+chronocopy repo speedtest
+```
+
+It writes one 100 MB file and reads it back, and then does the same with 1,000 files of 100 KB, as many
+at a time as `jobs` says. It does this twice, shows the speeds of the large file and of the small ones
+separately, and deletes the test files again. `--size 1GB` changes the size of the large file, and the
+small files always add up to the same. `--count 4` runs more rounds, up to 8. No backup can run on this
+Mac while the test is running.
+
 ## Every day
 
 If you would like to know what the next backup is going to do before it does anything, run:

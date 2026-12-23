@@ -56,6 +56,18 @@ pub fn sync(file: &File) -> io::Result<()> {
     }
 }
 
+/// Keeps what goes through this handle out of the file cache, so that reading it back comes from the
+/// server. Only macOS can; a refusal would only change a measurement, so it is not an error.
+pub fn no_cache(file: &File) {
+    #[cfg(target_os = "macos")]
+    // SAFETY: the descriptor is owned by `file`, which outlives the call.
+    unsafe {
+        libc::fcntl(file.as_raw_fd(), libc::F_NOCACHE, 1);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = file;
+}
+
 /// Errors that say that written data did not reach the disk, as opposed to a refused kind of flush.
 fn lost_data(error: &io::Error) -> bool {
     matches!(error.raw_os_error(), Some(libc::ENOSPC | libc::EDQUOT | libc::EIO | libc::EFBIG))

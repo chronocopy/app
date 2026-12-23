@@ -1588,6 +1588,111 @@ The `diff` command prints the same document as `backup` does, but with the schem
 ```
 
 
+## `chronocopy.speedtest/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SpeedtestReport",
+  "type": "object",
+  "properties": {
+    "jobs": {
+      "description": "How many small files were written and read at a time.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "large": {
+      "$ref": "#/$defs/Measured"
+    },
+    "repository": {
+      "type": "string"
+    },
+    "small": {
+      "$ref": "#/$defs/Measured"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "repository",
+    "jobs",
+    "large",
+    "small",
+    "warnings"
+  ],
+  "$defs": {
+    "Measured": {
+      "type": "object",
+      "properties": {
+        "average": {
+          "description": "All bytes of all rounds over all their time; the seconds are those of an average round.",
+          "$ref": "#/$defs/Speed"
+        },
+        "file_size": {
+          "description": "Bytes in each file.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "runs": {
+          "description": "One for each round.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Speed"
+          }
+        }
+      },
+      "required": [
+        "files",
+        "file_size",
+        "runs",
+        "average"
+      ]
+    },
+    "Speed": {
+      "type": "object",
+      "properties": {
+        "read_bytes_per_second": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "read_seconds": {
+          "type": "number",
+          "format": "double"
+        },
+        "write_bytes_per_second": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "write_seconds": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "write_seconds",
+        "write_bytes_per_second",
+        "read_seconds",
+        "read_bytes_per_second"
+      ]
+    }
+  }
+}
+```
+
+
 ## `chronocopy.config-check/1`
 
 ```json

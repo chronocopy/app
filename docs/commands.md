@@ -464,7 +464,8 @@ Work with the repository
 Usage: chronocopy repo [OPTIONS] <COMMAND>
 
 Commands:
-  init  Create the repository on the NAS
+  init       Create the repository on the NAS
+  speedtest  Measure how fast the NAS takes and gives back one large file and 1,000 small ones
 
 Options:
       --config <FILE>
@@ -496,6 +497,43 @@ Options:
 
       --json
           Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy repo speedtest`
+
+```text
+Measure how fast the NAS takes and gives back one large file and 1,000 small ones
+
+Usage: chronocopy repo speedtest [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --size <SIZE>
+          Size of the large file; the small ones add up to the same
+
+          [default: 100MB]
+
+      --count <N>
+          Rounds to run, 1 to 8
+
+          [default: 2]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --break-lock
+          Clear a lock left by a crashed run; look at `chronocopy ps` first
+
+      --json
+          Print the result as one JSON document on stdout
+
+      --no-progress
+          Do not show the percentage and each file on stderr while it runs
 
   -h, --help
           Print help

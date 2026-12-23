@@ -1,6 +1,7 @@
 //! The repository on the share. Nothing else builds paths there, writes or deletes.
 
 pub mod lock;
+pub mod speedtest;
 
 use std::{
     collections::BTreeSet,

@@ -18,6 +18,7 @@ pub mod purge;
 pub mod restore;
 pub mod schedule;
 pub mod session;
+pub mod speedtest;
 pub mod status;
 
 use std::time::Duration;

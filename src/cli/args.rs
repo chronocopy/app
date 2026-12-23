@@ -9,6 +9,7 @@ use crate::domain::{
     dates::DateSpec,
     duration,
     schedule::{Every, Hour},
+    size,
 };
 
 const VERSION: &str = concat!(
@@ -210,6 +211,19 @@ pub enum Command {
 pub enum RepoCommand {
     /// Create the repository on the NAS
     Init,
+    /// Measure how fast the NAS takes and gives back one large file and 1,000 small ones
+    Speedtest {
+        /// Size of the large file; the small ones add up to the same
+        #[arg(long, value_name = "SIZE", default_value = "100MB", value_parser = size::parse)]
+        size: u64,
+        /// Rounds to run, 1 to 8
+        #[arg(long, value_name = "N", default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=8))]
+        count: u32,
+        #[arg(long, help = BREAK_LOCK)]
+        break_lock: bool,
+        #[arg(long, help = NO_PROGRESS)]
+        no_progress: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

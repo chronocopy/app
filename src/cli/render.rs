@@ -23,6 +23,7 @@ use crate::{
         schedule::{
             ScheduleInstallReport, ScheduleLogReport, ScheduleStatusReport, ScheduleUninstallReport, Scheduler,
         },
+        speedtest::{Measured, SpeedtestReport},
         status::StatusReport,
     },
     domain::{
@@ -448,6 +449,40 @@ impl Text for RestoreReport {
 impl Text for InitReport {
     fn text(&self) -> String {
         format!("Repository created at {}.\n", self.repository)
+    }
+}
+
+impl Text for SpeedtestReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        line!(out, "Large file: {}, 1 stream", size::format(self.large.file_size));
+        speeds(&mut out, &self.large, false);
+        line!(out);
+        let small = &self.small;
+        let each = size::format(small.file_size);
+        line!(out, "Small files: {} × {each}, {} at a time", number(small.files), self.jobs);
+        speeds(&mut out, small, true);
+        out
+    }
+}
+
+/// A line for each round and one for the average, with files per second where there are many.
+fn speeds(out: &mut String, measured: &Measured, per_file: bool) {
+    let cell = |bytes_per_second: u64, seconds: f64| {
+        let speed = format!("{}/s", size::format(bytes_per_second));
+        if !per_file {
+            return speed;
+        }
+        let rate = (measured.files as f64 / seconds.max(1e-9)).round() as u64;
+        format!("{speed} ({} files/s)", number(rate))
+    };
+    let width = if per_file { 28 } else { 14 };
+    line!(out, "  {:<9}{:<width$}read", "round", "write");
+    let rounds = (1..).zip(&measured.runs).map(|(round, speed)| (round.to_string(), speed));
+    for (label, speed) in rounds.chain([("average".to_string(), &measured.average)]) {
+        let write = cell(speed.write_bytes_per_second, speed.write_seconds);
+        let read = cell(speed.read_bytes_per_second, speed.read_seconds);
+        line!(out, "  {label:<9}{write:<width$}{read}");
     }
 }
 
