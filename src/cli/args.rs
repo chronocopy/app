@@ -3,6 +3,7 @@
 use std::{path::PathBuf, time::Duration};
 
 use clap::{ArgAction, Args, Parser, Subcommand};
+use clap_complete::Shell;
 
 use crate::domain::{
     dates::DateSpec,
@@ -189,6 +190,11 @@ pub enum Command {
     /// Work with the config file
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// Print the script that makes Tab complete commands and flags in a shell
+    Completions {
+        /// Shell to write the script for
+        shell: Shell,
+    },
     /// Print the whole reference, for AI agents
     LlmGuide,
     /// Print help for a command

@@ -6,6 +6,11 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Tab completion for commands and flags in zsh, bash and fish. Homebrew sets it up with the program;
+  otherwise `chronocopy completions <shell>` prints the script.
+
 ## [1.0.0] - 2026-12-22
 
 ### Added

@@ -82,6 +82,21 @@ cargo install --locked --path .
 
 Either way, you can check which version you ended up with by running `chronocopy --version`.
 
+### Tab completion
+
+Homebrew installs the completion scripts for zsh, bash and fish along with the program, so open a new
+shell and press Tab after `chronocopy`. zsh finds the script if Homebrew's `site-functions` folder is on
+its `fpath`, which `brew shellenv` and the `brew` plugin of oh-my-zsh take care of.
+
+If you installed chronocopy some other way, write the script yourself, and write it again after an
+upgrade. With oh-my-zsh:
+
+```bash
+mkdir -p ~/.oh-my-zsh/custom/completions
+chronocopy completions zsh > ~/.oh-my-zsh/custom/completions/_chronocopy
+exec zsh
+```
+
 ## Set up
 
 Getting started takes three steps: you write a config file, you let chronocopy check it for you, and

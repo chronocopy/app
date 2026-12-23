@@ -19,6 +19,7 @@ use std::{
 use anyhow::{Result, bail};
 use chrono::{DateTime, Local, Utc};
 use clap::{CommandFactory, Parser};
+use clap_complete::Shell;
 use serde::Serialize;
 
 use self::{
@@ -177,6 +178,13 @@ fn warn_line(warning: &str) {
     eprintln!("warning: {}", render::safe(warning));
 }
 
+fn completions(shell: Shell) -> String {
+    // Into memory first: `clap_complete` panics on a failed write, such as into a closed pipe.
+    let mut script = Vec::new();
+    clap_complete::generate(shell, &mut Cli::command(), "chronocopy", &mut script);
+    String::from_utf8_lossy(&script).into_owned()
+}
+
 fn help(all: bool, path: &[String]) -> Result<Exit> {
     if all {
         print(&docs::all_help());
@@ -204,6 +212,10 @@ fn dispatch(cli: Cli) -> Result<Exit> {
     match &command {
         Command::LlmGuide => {
             print(&docs::llms_full());
+            return Ok(Exit::Success);
+        }
+        Command::Completions { shell } => {
+            print(&completions(*shell));
             return Ok(Exit::Success);
         }
         Command::Help { all, command } => return help(*all, command),
@@ -370,6 +382,7 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
         Command::Config(ConfigCommand::Evaluate { level }) => emit(&config_evaluate::run(&context.config, level), json),
         Command::Ui => tui::run(context.config, context.no_mount, &context.interrupt)?,
         Command::LlmGuide
+        | Command::Completions { .. }
         | Command::Help { .. }
         | Command::Ps
         | Command::Config(

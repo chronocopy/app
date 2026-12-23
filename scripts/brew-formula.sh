@@ -23,6 +23,7 @@ class Chronocopy < Formula
 
   def install
     bin.install "chronocopy"
+    generate_completions_from_executable(bin/"chronocopy", "completions")
   end
 
   def caveats
