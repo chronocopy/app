@@ -12,6 +12,7 @@ anyhow = "1.0.105"
 blake3 = "1.8.9"
 chrono = { version = "0.4.46", features = ["serde"] }
 clap = { version = "4.6.10", features = ["derive"] }
+clap_complete = "4"
 ctrlc = { version = "3.5.4", features = ["termination"] }
 globset = "0.4.22"
 ignore = "0.4.35"

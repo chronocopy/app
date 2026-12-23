@@ -531,6 +531,18 @@ fn errors_say_what_to_do_and_use_the_documented_exit_codes() {
 }
 
 #[test]
+fn completion_scripts_need_no_config() {
+    let env = Env::new();
+    let missing = env.path("no-such-config.toml");
+    let zsh = env.run_with(&missing, &["completions", "zsh"]).exits(0).out;
+    assert!(zsh.starts_with("#compdef chronocopy\n") && zsh.contains("restore"), "{zsh}");
+    // The shells that Homebrew asks for.
+    for shell in ["bash", "fish"] {
+        assert!(env.run_with(&missing, &["completions", shell]).exits(0).out.contains("chronocopy"));
+    }
+}
+
+#[test]
 fn config_init_writes_a_starter_and_never_overwrites() {
     let env = Env::new();
     let path = env.path("new/place/config.toml");

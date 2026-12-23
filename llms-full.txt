@@ -34,24 +34,25 @@ Back up folders to a NAS share with dated snapshots, and restore any file as it 
 Usage: chronocopy [OPTIONS] <COMMAND>
 
 Commands:
-  backup     Copy new and changed files, and write a snapshot
-  diff       Show what the next backup would copy, without changing anything
-  status     Compare local sizes with what is on the NAS
-  check      Re-hash the stored files and report missing or damaged ones
-  cleanup    Delete history older than the retention period
-  compress   Keep only the last snapshot of each older day
-  purge      Remove matching files from every snapshot of this host
-  snapshots  List the snapshots of this host
-  ls         List files as they were at a date
-  versions   Show when matching files changed
-  restore    Copy files as they were into a folder; originals are never touched
-  ps         Show other chronocopy runs, on this Mac and on the NAS
-  ui         Browse, restore, back up and check in a full-screen window; needs a terminal
-  repo       Work with the repository
-  schedule   Run `backup` on a schedule with launchd
-  config     Work with the config file
-  llm-guide  Print the whole reference, for AI agents
-  help       Print help for a command
+  backup       Copy new and changed files, and write a snapshot
+  diff         Show what the next backup would copy, without changing anything
+  status       Compare local sizes with what is on the NAS
+  check        Re-hash the stored files and report missing or damaged ones
+  cleanup      Delete history older than the retention period
+  compress     Keep only the last snapshot of each older day
+  purge        Remove matching files from every snapshot of this host
+  snapshots    List the snapshots of this host
+  ls           List files as they were at a date
+  versions     Show when matching files changed
+  restore      Copy files as they were into a folder; originals are never touched
+  ps           Show other chronocopy runs, on this Mac and on the NAS
+  ui           Browse, restore, back up and check in a full-screen window; needs a terminal
+  repo         Work with the repository
+  schedule     Run `backup` on a schedule with launchd
+  config       Work with the config file
+  completions  Print the script that makes Tab complete commands and flags in a shell
+  llm-guide    Print the whole reference, for AI agents
+  help         Print help for a command
 
 Options:
       --config <FILE>
@@ -811,6 +812,33 @@ Options:
 
       --level <N>
           Add up the files by folder, N deep, instead of listing them; 0 shows only totals
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy completions`
+
+```text
+Print the script that makes Tab complete commands and flags in a shell
+
+Usage: chronocopy completions [OPTIONS] <SHELL>
+
+Arguments:
+  <SHELL>
+          Shell to write the script for
+
+          [possible values: bash, elvish, fish, powershell, zsh]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
