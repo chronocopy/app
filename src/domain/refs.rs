@@ -110,7 +110,7 @@ impl Dedup {
             .filter(|(file, _)| matches!(file, StoredFile::Object(_)))
             .map(|(_, expected)| expected.size)
             .sum();
-        let ratio = (unique_bytes > 0).then(|| logical_bytes as f64 / unique_bytes as f64);
+        let ratio = (unique_bytes > 0).then_some(logical_bytes as f64 / unique_bytes as f64);
         Self { logical_bytes, unique_bytes, ratio }
     }
 }

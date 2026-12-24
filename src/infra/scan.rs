@@ -98,7 +98,7 @@ impl Scan {
                 Ok(entry) => entry,
                 Err(error) => {
                     self.warnings.push(format!("unreadable, keeping its last backup: {error}"));
-                    match error.path().and_then(&relative).filter(|path| !path.is_empty()) {
+                    match error.path().and_then(relative).filter(|path| !path.is_empty()) {
                         Some(path) => self.unreadable.push((source.name.clone(), path)),
                         None => self.skip(source, "could not be listed completely"),
                     }
