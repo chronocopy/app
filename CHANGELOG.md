@@ -6,6 +6,8 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-24
+
 ### Added
 
 - `chronocopy repo speedtest` measures how fast the NAS takes and gives back one large file and 1,000
