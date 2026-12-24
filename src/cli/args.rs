@@ -161,6 +161,18 @@ pub enum Command {
         #[arg(long, value_name = "PATTERN", help = EXCLUDE)]
         exclude: Vec<String>,
     },
+    /// Show what changed between two snapshots; by default what the last backup did
+    Changes {
+        /// Older snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N, counted from the
+        /// newest [default: the one before --to]
+        #[arg(long, value_name = "DATE", value_parser = str::parse::<DateSpec>)]
+        from: Option<DateSpec>,
+        /// Newer snapshot, in the same forms [default: latest]
+        #[arg(long, value_name = "DATE", value_parser = str::parse::<DateSpec>)]
+        to: Option<DateSpec>,
+        #[command(flatten)]
+        files: FileArgs,
+    },
     /// Copy files as they were into a folder; originals are never touched
     Restore {
         #[command(flatten)]

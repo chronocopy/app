@@ -6,6 +6,14 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-24
+
+### Added
+
+- `chronocopy changes` lists what was added, changed, deleted or no longer backed up between two
+  snapshots. By default it shows what the last backup did; `--from` and `--to` pick other snapshots, and
+  patterns and `--exclude` narrow the list.
+
 ## [1.1.0] - 2026-12-24
 
 ### Added

@@ -1,6 +1,7 @@
 //! One module per command. They orchestrate; the rules live in `domain`, the file system in `infra`.
 
 pub mod backup;
+pub mod changes;
 pub mod check;
 pub mod cleanup;
 pub mod compress;

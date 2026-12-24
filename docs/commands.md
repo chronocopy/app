@@ -20,6 +20,7 @@ Commands:
   snapshots    List the snapshots of this host
   ls           List files as they were at a date
   versions     Show when matching files changed
+  changes      Show what changed between two snapshots; by default what the last backup did
   restore      Copy files as they were into a folder; originals are never touched
   ps           Show other chronocopy runs, on this Mac and on the NAS
   ui           Browse, restore, back up and check in a full-screen window; needs a terminal
@@ -354,6 +355,40 @@ Options:
 
       --since <DATE>
           Only from this date on
+
+      --exclude <PATTERN>
+          Leave these out, as <source>/<glob>
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy changes`
+
+```text
+Show what changed between two snapshots; by default what the last backup did
+
+Usage: chronocopy changes [OPTIONS] [PATTERNS]...
+
+Arguments:
+  [PATTERNS]...
+          Files, as <source>/<glob>; a folder means everything below it
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --from <DATE>
+          Older snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N, counted from the newest [default: the one before --to]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --to <DATE>
+          Newer snapshot, in the same forms [default: latest]
 
       --exclude <PATTERN>
           Leave these out, as <source>/<glob>
