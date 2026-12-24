@@ -390,6 +390,8 @@ put patterns in quotes, so that your shell does not try to expand them itself.
 | --- | --- |
 | See which snapshots you have | `chronocopy snapshots` |
 | See which files existed on a given day | `chronocopy ls --date 2026-12-01` |
+| See what the last backup changed | `chronocopy changes` |
+| See what changed between two days | `chronocopy changes --from 2026-12-01 --to 2026-12-20` |
 | Find out when a particular file changed | `chronocopy versions 'docs/budget.xlsx'` |
 | Get a folder back as it was on a given day | `chronocopy restore --date 2026-12-01 --to ~/Restore 'docs/reports'` |
 | Get all your PDFs from the newest backup | `chronocopy restore --date latest --to ~/Restore 'docs/**/*.pdf'` |

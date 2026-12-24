@@ -70,6 +70,73 @@ fn back_up_change_and_restore() {
 }
 
 #[test]
+fn changes_lists_what_differs_between_two_snapshots() {
+    let env = Env::new();
+    let paths = |report: &serde_json::Value, list: &str| -> Vec<String> {
+        let files = report[list].as_array().unwrap();
+        files.iter().map(|f| format!("{}/{}", f["source"].as_str().unwrap(), f["path"].as_str().unwrap())).collect()
+    };
+    let changes = |arguments: &[&str]| env.run_json(&[&["changes"], arguments].concat()).exits(0).json();
+    let lists = |report: &serde_json::Value| {
+        ["added", "modified", "deleted", "no_longer_backed_up"].map(|list| paths(report, list))
+    };
+    let none: [Vec<String>; 4] = Default::default();
+
+    let error = env.run(&["changes"]).exits(1);
+    assert!(error.err.contains("no snapshots yet"), "{}", error.err);
+
+    for file in ["docs/early.txt", "docs/notes.txt", "docs/old.txt", "docs/skip.log", "docs/touched.txt", "dev/run.sh"]
+    {
+        env.write(file, "first");
+    }
+    env.run(&["backup"]).exits(0);
+    let first = changes(&[]);
+    assert_eq!(first["schema"], "chronocopy.changes/1");
+    assert!(first["from"].is_null(), "{first}");
+    assert_eq!(paths(&first, "added").len(), 6);
+    assert!(env.run(&["changes"]).exits(0).out.starts_with("Changes up to "));
+
+    env.remove("docs/early.txt");
+    env.run(&["backup"]).exits(0);
+
+    env.write("docs/notes.txt", "second version");
+    env.write("docs/new.txt", "new");
+    env.write("docs/touched.txt", "first");
+    env.remove("docs/old.txt");
+    fs::set_permissions(env.path("dev/run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+    let excluded =
+        fs::read_to_string(env.path("config.toml")).unwrap().replace("repo =", "exclude = [\"*.log\"]\nrepo =");
+    fs::write(env.path("config.toml"), excluded).unwrap();
+    env.run(&["backup"]).exits(0);
+
+    // What the last backup did: a new time or new permissions alone are not a change.
+    let last = changes(&[]);
+    assert_eq!(
+        lists(&last),
+        [vec!["docs/new.txt"], vec!["docs/notes.txt"], vec!["docs/old.txt"], vec!["docs/skip.log"]]
+    );
+    assert_eq!(last["modified"][0]["size"], "second version".len());
+    assert_eq!(last["deleted"][0]["size"], "first".len());
+    let text = env.run(&["changes"]).exits(0).out;
+    assert!(text.contains("\n~ ") && text.contains("docs/notes.txt"), "{text}");
+    assert!(text.ends_with("1 added, 1 changed, 1 deleted, 1 no longer backed up.\n"), "{text}");
+
+    assert_eq!(paths(&changes(&["--from", "~2"]), "deleted"), ["docs/early.txt", "docs/old.txt"]);
+    let middle = changes(&["--to", "~1"]);
+    assert_eq!(middle["from"], first["to"]);
+    assert_eq!(lists(&middle), [vec![], vec![], vec!["docs/early.txt".to_string()], vec![]]);
+
+    assert_eq!(lists(&changes(&["--from", "latest"])), none);
+    assert!(env.run(&["changes", "--from", "latest"]).exits(0).out.ends_with("No changes.\n"));
+    let error = env.run_json(&["changes", "--from", "latest", "--to", "~1"]).exits(1).json();
+    assert_eq!(error["code"], "usage");
+
+    assert_eq!(lists(&changes(&["dev"])), none);
+    let narrowed = changes(&["docs", "--exclude", "docs/n*"]);
+    assert_eq!(lists(&narrowed), [vec![], vec![], vec!["docs/old.txt".to_string()], vec!["docs/skip.log".to_string()]]);
+}
+
+#[test]
 fn only_real_changes_write_a_snapshot_and_identical_content_is_stored_once() {
     let env = Env::new();
     env.write("docs/a.txt", "same content");

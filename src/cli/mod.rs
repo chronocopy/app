@@ -28,8 +28,8 @@ use self::{
 };
 use crate::{
     commands::{
-        backup, check, cleanup, compress, config_check, config_evaluate, config_init, config_open, history, init,
-        maintain,
+        backup, changes, check, cleanup, compress, config_check, config_evaluate, config_init, config_open, history,
+        init, maintain,
         progress::Progress,
         ps, purge, restore, schedule,
         session::{Link, Notifier, Session, quiet},
@@ -355,6 +355,11 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             let selector = Selector::new(&patterns, &exclude)?;
             let options = history::VersionsOptions { selector, all, since };
             emit(&context.with_session(|s| history::versions(s, &options))?, json)
+        }
+        Command::Changes { from, to, files } => {
+            let selector = Selector::new(&files.patterns, &files.exclude)?;
+            let options = changes::Options { from, to, selector };
+            emit(&context.with_session(|s| changes::run(s, &options))?, json)
         }
         Command::Restore { state, to, overwrite, dry_run, no_progress, files } => {
             let selector = Selector::new(&files.patterns, &files.exclude)?;

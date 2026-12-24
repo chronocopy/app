@@ -139,6 +139,16 @@ find it in any source and any folder.
 chronocopy versions '*/**/budget.xlsx'
 ```
 
+## See what changed
+
+Without options you get what the last backup did. With `--from` and `--to` you compare any two snapshots,
+and patterns narrow the list. Only a change of content counts, not new permissions or a new time.
+
+```bash
+chronocopy changes
+chronocopy changes --from 2026-12-01 --to 2026-12-20 'docs/reports'
+```
+
 ## Check that backups are recent
 
 This exits with code 5 when the newest snapshot is older than 26 hours, or when there is none, and with 0

@@ -1298,6 +1298,143 @@ The `diff` command prints the same document as `backup` does, but with the schem
 ```
 
 
+## `chronocopy.changes/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ChangesReport",
+  "type": "object",
+  "properties": {
+    "added": {
+      "description": "As they are in `to`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileInfo"
+      }
+    },
+    "deleted": {
+      "description": "As they were in `from`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileInfo"
+      }
+    },
+    "from": {
+      "description": "Absent if there is no snapshot before `to`: everything counts as added then.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SnapshotId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "modified": {
+      "description": "As they are in `to`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileInfo"
+      }
+    },
+    "no_longer_backed_up": {
+      "description": "As they were in `from`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileInfo"
+      }
+    },
+    "to": {
+      "$ref": "#/$defs/SnapshotId"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "to",
+    "added",
+    "modified",
+    "deleted",
+    "no_longer_backed_up",
+    "warnings"
+  ],
+  "$defs": {
+    "FileInfo": {
+      "description": "A backed-up file as reports show it.",
+      "type": "object",
+      "properties": {
+        "hash": {
+          "type": "string"
+        },
+        "modified": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "permissions": {
+          "description": "Octal, such as `755`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "source": {
+          "$ref": "#/$defs/SourceName"
+        },
+        "store": {
+          "$ref": "#/$defs/Store"
+        }
+      },
+      "required": [
+        "source",
+        "path",
+        "size",
+        "modified",
+        "hash",
+        "store"
+      ]
+    },
+    "RelPath": {
+      "type": "string"
+    },
+    "SnapshotId": {
+      "type": "string"
+    },
+    "SourceName": {
+      "type": "string"
+    },
+    "Store": {
+      "description": "Where a file's content lives in the repository.",
+      "oneOf": [
+        {
+          "description": "Content-addressed, keeps history.",
+          "type": "string",
+          "const": "object"
+        },
+        {
+          "description": "Large file: one current copy, no history.",
+          "type": "string",
+          "const": "current"
+        }
+      ]
+    }
+  }
+}
+```
+
+
 ## `chronocopy.restore/1`
 
 ```json

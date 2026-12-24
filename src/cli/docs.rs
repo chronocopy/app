@@ -9,6 +9,7 @@ use crate::{
     commands::{
         Report,
         backup::BackupReport,
+        changes::ChangesReport,
         check::CheckReport,
         cleanup::CleanupReport,
         compress::CompressReport,
@@ -114,6 +115,7 @@ fn documents() -> String {
         document::<ListReport>(),
         document::<LsReport>(),
         document::<VersionsReport>(),
+        document::<ChangesReport>(),
         document::<RestoreReport>(),
         document::<PsReport>(),
         document::<InitReport>(),

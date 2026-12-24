@@ -44,6 +44,7 @@ Commands:
   snapshots    List the snapshots of this host
   ls           List files as they were at a date
   versions     Show when matching files changed
+  changes      Show what changed between two snapshots; by default what the last backup did
   restore      Copy files as they were into a folder; originals are never touched
   ps           Show other chronocopy runs, on this Mac and on the NAS
   ui           Browse, restore, back up and check in a full-screen window; needs a terminal
@@ -378,6 +379,40 @@ Options:
 
       --since <DATE>
           Only from this date on
+
+      --exclude <PATTERN>
+          Leave these out, as <source>/<glob>
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy changes`
+
+```text
+Show what changed between two snapshots; by default what the last backup did
+
+Usage: chronocopy changes [OPTIONS] [PATTERNS]...
+
+Arguments:
+  [PATTERNS]...
+          Files, as <source>/<glob>; a folder means everything below it
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --from <DATE>
+          Older snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N, counted from the newest [default: the one before --to]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --to <DATE>
+          Newer snapshot, in the same forms [default: latest]
 
       --exclude <PATTERN>
           Leave these out, as <source>/<glob>
@@ -2520,6 +2555,143 @@ The `diff` command prints the same document as `backup` does, but with the schem
 ```
 
 
+## `chronocopy.changes/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ChangesReport",
+  "type": "object",
+  "properties": {
+    "added": {
+      "description": "As they are in `to`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileInfo"
+      }
+    },
+    "deleted": {
+      "description": "As they were in `from`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileInfo"
+      }
+    },
+    "from": {
+      "description": "Absent if there is no snapshot before `to`: everything counts as added then.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SnapshotId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "modified": {
+      "description": "As they are in `to`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileInfo"
+      }
+    },
+    "no_longer_backed_up": {
+      "description": "As they were in `from`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileInfo"
+      }
+    },
+    "to": {
+      "$ref": "#/$defs/SnapshotId"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "to",
+    "added",
+    "modified",
+    "deleted",
+    "no_longer_backed_up",
+    "warnings"
+  ],
+  "$defs": {
+    "FileInfo": {
+      "description": "A backed-up file as reports show it.",
+      "type": "object",
+      "properties": {
+        "hash": {
+          "type": "string"
+        },
+        "modified": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "path": {
+          "$ref": "#/$defs/RelPath"
+        },
+        "permissions": {
+          "description": "Octal, such as `755`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "source": {
+          "$ref": "#/$defs/SourceName"
+        },
+        "store": {
+          "$ref": "#/$defs/Store"
+        }
+      },
+      "required": [
+        "source",
+        "path",
+        "size",
+        "modified",
+        "hash",
+        "store"
+      ]
+    },
+    "RelPath": {
+      "type": "string"
+    },
+    "SnapshotId": {
+      "type": "string"
+    },
+    "SourceName": {
+      "type": "string"
+    },
+    "Store": {
+      "description": "Where a file's content lives in the repository.",
+      "oneOf": [
+        {
+          "description": "Content-addressed, keeps history.",
+          "type": "string",
+          "const": "object"
+        },
+        {
+          "description": "Large file: one current copy, no history.",
+          "type": "string",
+          "const": "current"
+        }
+      ]
+    }
+  }
+}
+```
+
+
 ## `chronocopy.restore/1`
 
 ```json
@@ -3721,6 +3893,16 @@ find it in any source and any folder.
 
 ```bash
 chronocopy versions '*/**/budget.xlsx'
+```
+
+## See what changed
+
+Without options you get what the last backup did. With `--from` and `--to` you compare any two snapshots,
+and patterns narrow the list. Only a change of content counts, not new permissions or a new time.
+
+```bash
+chronocopy changes
+chronocopy changes --from 2026-12-01 --to 2026-12-20 'docs/reports'
 ```
 
 ## Check that backups are recent

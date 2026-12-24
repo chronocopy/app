@@ -8,6 +8,7 @@ use crate::{
     commands::{
         FileInfo, Freshness, Report,
         backup::{BackupReport, FileChange},
+        changes::ChangesReport,
         check::CheckReport,
         cleanup::CleanupReport,
         compress::CompressReport,
@@ -423,6 +424,39 @@ impl Text for VersionsReport {
                 let text = format!("  {ver:<4} {:<18} {change:<20} {}", minute(&row.time), details.unwrap_or_default());
                 line!(out, "{}", text.trim_end());
             }
+        }
+        out
+    }
+}
+
+impl Text for ChangesReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        match self.from {
+            Some(from) => line!(out, "Changes from {from} to {}", self.to),
+            None => line!(out, "Changes up to {}", self.to),
+        }
+        let groups = [
+            ("+", "added", &self.added),
+            ("~", "changed", &self.modified),
+            ("-", "deleted", &self.deleted),
+            ("x", "no longer backed up", &self.no_longer_backed_up),
+        ];
+        for (mark, _, list) in groups {
+            for file in list {
+                let size = size::format(file.size);
+                line!(out, "{mark} {size:>10}  {}{}", file.key, current_mark(file.store));
+            }
+        }
+        let counts: Vec<_> = groups
+            .iter()
+            .filter(|(_, _, list)| !list.is_empty())
+            .map(|(_, label, list)| format!("{} {label}", number(list.len() as u64)))
+            .collect();
+        if counts.is_empty() {
+            line!(out, "No changes.");
+        } else {
+            line!(out, "{}.", counts.join(", "));
         }
         out
     }
