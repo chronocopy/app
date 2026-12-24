@@ -2,11 +2,8 @@ name: CI
 
 on:
   pull_request:
-  # Pull requests can only read caches saved on main, so this saves them when what they hold has changed.
-  push:
-    branches: [main]
-    paths: [Cargo.toml, Cargo.lock, .github/workflows/ci.yml]
-  # Advisories appear without any change here, so the audit also runs once a week.
+  # Advisories appear without any change here, so the audit also runs once a week. This run is on main,
+  # so it also saves the caches that pull requests read.
   schedule:
     - cron: '17 5 * * 1'
   # Fills the caches on main by hand.
