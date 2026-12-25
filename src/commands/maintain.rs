@@ -51,7 +51,7 @@ pub fn run(session: &Session, upkeep: Upkeep, now: DateTime<Utc>) -> Result<Outc
             compress::run(session, options).map(Outcome::Compressed)
         }
         Upkeep::Cleanup => {
-            let options = cleanup::Options { keep_days: None, dry_run, break_lock, now };
+            let options = cleanup::Options { keep_days: None, dry_run, break_lock, sweep: false, now };
             cleanup::run(session, options).map(Outcome::CleanedUp)
         }
     };

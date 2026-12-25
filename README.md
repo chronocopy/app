@@ -445,6 +445,18 @@ run. Every date inside the retention period remains fully restorable, and the ne
 removed. A file that you have deleted is kept for the whole period as well, counted from the backup
 that first noticed that it was gone.
 
+To stay quick, `cleanup`, `compress` and `purge` look only at the files that the history they remove has
+named. A backup or one of these three that was interrupted can leave a file on the NAS that no snapshot
+names. It does
+no harm and only takes up space. To find and remove such files, run:
+
+```bash
+chronocopy cleanup --sweep
+```
+
+This lists every stored file, which can take many minutes over the network, so you need it only now and
+then. The scheduled maintenance does not do it.
+
 The **`compress`** command keeps the hourly detail for recent days only. It reduces every older day to
 its last snapshot:
 

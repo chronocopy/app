@@ -71,15 +71,10 @@ pub fn run(session: &Session, options: Options) -> Result<CompressReport> {
         std::mem::take(&mut mine.snapshots).into_iter().partition(|manifest| surplus.contains(&manifest.id));
     mine.snapshots = kept;
 
-    // Only what the removed snapshots named is looked at; other leftovers are `cleanup`'s business.
+    // Only what the removed snapshots named is looked at; other leftovers are `cleanup --sweep`'s business.
     let live = maintenance::live(&hosts);
-    let named: BTreeSet<StoredFile> = removed
-        .iter()
-        .flat_map(Manifest::stored)
-        .map(|entry| StoredFile::of(&config.host, entry))
-        .filter(|file| !live.contains(file))
-        .collect();
-    let stored = repo.find(&named)?;
+    let named = removed.iter().flat_map(Manifest::stored).map(|entry| StoredFile::of(&config.host, entry)).collect();
+    let stored = maintenance::find_dropped(repo, named, &live)?;
     // Also keeps a file that is live under another case or Unicode form of its name.
     let doomed = maintenance::unreferenced(&stored, &live);
 

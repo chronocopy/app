@@ -20,7 +20,7 @@ fn first_file(folder: &Path) -> std::path::PathBuf {
     names.remove(0)
 }
 
-/// A stored file that no manifest refers to, which `cleanup` is meant to remove.
+/// A stored file that no manifest refers to, which `cleanup --sweep` is meant to remove.
 fn leave_an_orphan(env: &Env) -> std::path::PathBuf {
     let hex = blake3::hash(b"nobody needs this").to_hex().to_string();
     let path = env.repo().join("objects").join(&hex[..2]).join(&hex[2..4]).join(&hex);
@@ -45,7 +45,7 @@ fn maintenance_deletes_nothing_while_a_manifest_cannot_be_read() {
     let before = (env.count("objects"), env.count("snapshots"), env.count("inventory"));
 
     for arguments in [
-        &["cleanup", "--keep-days", "1", "--yes"][..],
+        &["cleanup", "--keep-days", "1", "--sweep", "--yes"][..],
         &["compress", "--after-days", "0", "--yes"],
         &["purge", "--yes", "docs"],
     ] {
@@ -57,7 +57,7 @@ fn maintenance_deletes_nothing_while_a_manifest_cannot_be_read() {
 
     // The same command does delete the orphan once everything can be read.
     fs::write(&snapshot, good).unwrap();
-    env.run(&["cleanup", "--keep-days", "1", "--yes"]).exits(0);
+    env.run(&["cleanup", "--keep-days", "1", "--sweep", "--yes"]).exits(0);
     assert!(!orphan.exists());
 }
 

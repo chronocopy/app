@@ -20,7 +20,8 @@ fn squeeze(env: &Env, after_days: u32, dry_run: bool) -> compress::CompressRepor
 }
 
 fn clean(env: &Env, keep_days: u32, dry_run: bool) -> cleanup::CleanupReport {
-    let options = cleanup::Options { keep_days: Some(keep_days), dry_run, break_lock: false, now: Utc::now() };
+    let options =
+        cleanup::Options { keep_days: Some(keep_days), dry_run, break_lock: false, sweep: false, now: Utc::now() };
     cleanup::run(&env.session(), options).unwrap()
 }
 
@@ -72,6 +73,28 @@ fn a_deleted_file_is_kept_for_the_period_after_its_deletion() {
     assert_eq!(report.snapshots_removed.len(), 1);
     env.run(&["check"]).exits(0);
     assert!(env.run(&["--json", "ls", "--deleted"]).json()["files"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn only_a_sweep_removes_what_no_history_ever_named() {
+    let env = Env::new();
+    env.write("docs/a.txt", "old");
+    back_up(&env, 200);
+    env.write("docs/a.txt", "newer");
+    back_up(&env, 100);
+    let hex = blake3::hash(b"left by an interrupted run").to_hex().to_string();
+    let orphan = env.repo().join("objects").join(&hex[..2]).join(&hex[2..4]).join(&hex);
+    std::fs::create_dir_all(orphan.parent().unwrap()).unwrap();
+    std::fs::write(&orphan, "left by an interrupted run").unwrap();
+
+    let report = env.run(&["--json", "cleanup", "--keep-days", "90", "--yes"]).exits(0).json();
+    assert_eq!(report["freed"]["files"], 1, "the version of the removed snapshot");
+    assert!(orphan.exists());
+
+    let report = env.run(&["--json", "cleanup", "--keep-days", "90", "--sweep", "--yes"]).exits(0).json();
+    assert_eq!(report["freed"]["files"], 1);
+    assert!(!orphan.exists());
+    env.run(&["check"]).exits(0);
 }
 
 #[test]
