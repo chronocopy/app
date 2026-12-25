@@ -9,7 +9,12 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
-use chronocopy::{commands::session::Session, infra::config::Config, infra::interrupt::Interrupt};
+use chrono::{DateTime, Days, Local, Utc};
+use chronocopy::{
+    commands::{backup, session::Session},
+    infra::config::Config,
+    infra::interrupt::Interrupt,
+};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -162,6 +167,17 @@ impl Env {
         }
         count(&self.repo().join(folder))
     }
+}
+
+/// A time of a local day, so that several backups are sure to share the day.
+pub fn at(days: u64, hour: u32) -> DateTime<Utc> {
+    let day = Local::now().date_naive() - Days::new(days);
+    day.and_hms_opt(hour, 0, 0).unwrap().and_local_timezone(Local).unwrap().to_utc()
+}
+
+pub fn back_up_at(env: &Env, now: DateTime<Utc>) {
+    let options = backup::Options { dry_run: false, rehash: false, strict: false, break_lock: false, now };
+    backup::run(&env.session(), options).unwrap();
 }
 
 /// What a restore has to bring back: content hash, permission bits, size and whole-second time.

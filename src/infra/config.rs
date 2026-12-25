@@ -68,7 +68,8 @@ pub struct ConfigFile {
     pub smb: Option<SmbFile>,
     /// Name of this Mac in the repository. Defaults to the machine's host name.
     pub host: Option<String>,
-    /// How many files `backup` copies at the same time, from 1 to 16 (default: 4).
+    /// How many files are copied by `backup`, or deleted by `cleanup`, `compress` and `purge`, at the same
+    /// time, from 1 to 16 (default: 4).
     pub jobs: Option<u32>,
     /// Patterns excluded from every source.
     #[serde(default)]

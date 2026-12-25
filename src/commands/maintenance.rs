@@ -6,7 +6,11 @@ use anyhow::Result;
 
 use super::Count;
 use crate::{
-    domain::{manifest::Manifest, refs::LiveSet, types::HostName},
+    domain::{
+        manifest::Manifest,
+        refs::LiveSet,
+        types::{HostName, Jobs},
+    },
     infra::repo::{Found, Repo, orphans},
 };
 
@@ -73,8 +77,8 @@ pub fn count(found: &[&Found]) -> Count {
     found.iter().map(|found| found.size).collect()
 }
 
-pub fn remove(repo: &Repo, found: &[&Found]) -> Result<()> {
-    found.iter().try_for_each(|found| repo.remove(&found.file))
+pub fn remove(repo: &Repo, found: &[&Found], jobs: Jobs) -> Result<()> {
+    repo.remove_all(&found.iter().map(|found| &found.file).collect::<Vec<_>>(), jobs)
 }
 
 #[cfg(test)]

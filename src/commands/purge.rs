@@ -77,7 +77,7 @@ pub fn run(
         confirm(&report)?;
         session.interrupt.check()?;
         edited.save(repo)?;
-        maintenance::remove(repo, &doomed)?;
+        maintenance::remove(repo, &doomed, session.config.jobs)?;
     }
     Ok(report)
 }

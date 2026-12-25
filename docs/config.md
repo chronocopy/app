@@ -83,7 +83,7 @@ compress_after_days = 7   # default for `compress`
       ]
     },
     "jobs": {
-      "description": "How many files `backup` copies at the same time, from 1 to 16 (default: 4).",
+      "description": "How many files are copied by `backup`, or deleted by `cleanup`, `compress` and `purge`, at the same\ntime, from 1 to 16 (default: 4).",
       "type": [
         "integer",
         "null"

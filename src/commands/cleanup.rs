@@ -77,7 +77,7 @@ pub fn run(session: &Session, options: Options) -> Result<CleanupReport> {
         // References go before the files, so an interrupted run never leaves one dangling.
         edited.save(repo)?;
         report.snapshots_removed.iter().try_for_each(|id| repo.delete_snapshot(&config.host, *id))?;
-        maintenance::remove(repo, &unreferenced)?;
+        maintenance::remove(repo, &unreferenced, config.jobs)?;
         repo.clear_temporary()?;
     }
     Ok(report)

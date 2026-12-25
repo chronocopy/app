@@ -2,23 +2,12 @@
 
 mod support;
 
-use chrono::{DateTime, Days, Local, TimeDelta, Utc};
-use chronocopy::commands::{backup, cleanup, compress};
-use support::Env;
+use chrono::{DateTime, Local, TimeDelta, Utc};
+use chronocopy::commands::{cleanup, compress};
+use support::{Env, at, back_up_at};
 
 fn days_ago(days: i64) -> DateTime<Utc> {
     Utc::now() - TimeDelta::days(days)
-}
-
-/// A time of a local day, so that several backups are sure to share the day.
-fn at(days: u64, hour: u32) -> DateTime<Utc> {
-    let day = Local::now().date_naive() - Days::new(days);
-    day.and_hms_opt(hour, 0, 0).unwrap().and_local_timezone(Local).unwrap().to_utc()
-}
-
-fn back_up_at(env: &Env, now: DateTime<Utc>) {
-    let options = backup::Options { dry_run: false, rehash: false, strict: false, break_lock: false, now };
-    backup::run(&env.session(), options).unwrap();
 }
 
 fn back_up(env: &Env, days: i64) {
@@ -117,6 +106,22 @@ fn an_older_day_is_reduced_to_its_last_snapshot() {
     let deleted = env.run(&["--json", "ls", "--deleted"]).json();
     assert_eq!(deleted["files"][0]["path"], "brief.txt");
     assert!(squeeze(&env, 7, false).snapshots_removed.is_empty());
+}
+
+#[test]
+fn compress_with_nothing_to_remove_reads_no_manifest() {
+    let env = Env::new();
+    env.write("docs/a.txt", "a");
+    back_up_at(&env, at(10, 9));
+    env.write("docs/a.txt", "a2");
+    back_up_at(&env, at(9, 9));
+    for entry in std::fs::read_dir(env.repo().join("snapshots/testmac")).unwrap() {
+        std::fs::write(entry.unwrap().path(), "not a manifest").unwrap();
+    }
+
+    let report = env.run(&["--json", "compress", "--after-days", "0", "--yes"]).exits(0).json();
+    assert_eq!(report["snapshots_removed"], serde_json::json!([]));
+    assert_eq!((env.count("snapshots"), env.count("objects")), (2, 2));
 }
 
 #[test]

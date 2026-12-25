@@ -12,7 +12,7 @@ use chronocopy::{
     },
     domain::failure::{Code, Failure},
 };
-use support::Env;
+use support::{Env, at, back_up_at};
 
 fn first_file(folder: &Path) -> std::path::PathBuf {
     let mut names: Vec<_> = fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()).collect();
@@ -32,10 +32,11 @@ fn leave_an_orphan(env: &Env) -> std::path::PathBuf {
 #[test]
 fn maintenance_deletes_nothing_while_a_manifest_cannot_be_read() {
     let env = Env::new();
+    // Two snapshots of one past day, so that `compress` has one to remove and reads the manifests.
     env.write("docs/a.txt", "first");
-    env.run(&["backup"]).exits(0);
+    back_up_at(&env, at(10, 9));
     env.write("docs/a.txt", "second version");
-    env.run(&["backup"]).exits(0);
+    back_up_at(&env, at(10, 15));
     let orphan = leave_an_orphan(&env);
 
     let snapshot = first_file(&env.repo().join("snapshots/testmac"));
