@@ -15,6 +15,7 @@ All notable changes to chronocopy are listed here. The format follows
 
 ### Changed
 
+- The scheduler line of `status` and `schedule status` has one space after `Scheduler`, not two.
 - `llm-guide` leaves those formats out, which makes it less than half as long, and puts the recipes first.
 - Commands that need every snapshot, such as `snapshots`, `versions`, `status` and `ui`, read `jobs` of
   them at once, so they wait less for the NAS. `check` still reads one at a time.

@@ -75,7 +75,7 @@ text{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',mon
 <text x="22" y="514" class="o a" textLength="514.8" xml:space="preserve" style="animation-name:r22">  NAS free space                                            1.8 TB</text>
 <text x="22" y="534" class="o a" textLength="405.59999999999997" xml:space="preserve" style="animation-name:r23">  oldest snapshot                2026-12-17 (4 days)</text>
 <text x="22" y="554" class="o a" textLength="499.2" xml:space="preserve" style="animation-name:r24">  dedup ratio                                               4.0x</text>
-<text x="22" y="594" class="o a" textLength="663" xml:space="preserve" style="animation-name:r26">Scheduler  installed and loaded  (~/Library/LaunchAgents/com.chronocopy.backup.plist)</text>
+<text x="22" y="594" class="o a" textLength="655.1999999999999" xml:space="preserve" style="animation-name:r26">Scheduler installed and loaded  (~/Library/LaunchAgents/com.chronocopy.backup.plist)</text>
 <g class="a" style="animation-name:r27"><text x="22" y="614" class="p" xml:space="preserve">$ </text>
 <rect class="blink" x="37.6" y="603" width="7.8" height="16" fill="#F0A43A"/></g>
 </svg>

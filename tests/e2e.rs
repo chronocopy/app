@@ -65,7 +65,7 @@ fn back_up_change_and_restore() {
     assert_eq!(list["snapshots"][1]["new_bytes"], "second version".len() + "new".len());
     assert!(env.run(&["ls", "--deleted"]).exits(0).out.contains("docs/old.txt"));
     let status = env.run(&["status"]).exits(0).out;
-    assert!(status.contains("deleted files (kept)") && status.contains("\nScheduler  "), "{status}");
+    assert!(status.contains("deleted files (kept)") && status.contains("\nScheduler "), "{status}");
     env.run(&["check"]).exits(0);
 }
 
@@ -678,7 +678,7 @@ fn schedule_status_reports_the_agent_file() {
     assert_eq!(report["schema"], "chronocopy.schedule-status/1");
     assert_eq!(report["installed"], false);
     assert!(report["plist"].as_str().unwrap().ends_with(plist), "{report}");
-    assert!(env.run(&["schedule", "status"]).exits(0).out.contains("Scheduler  "));
+    assert!(env.run(&["schedule", "status"]).exits(0).out.contains("Scheduler "));
     assert_eq!(env.run(&["--json", "status"]).exits(0).json()["scheduler"]["installed"], false);
 
     env.write(plist, "<plist/>");

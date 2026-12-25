@@ -659,13 +659,13 @@ impl Scheduler {
             (format!(", with maintenance from {hour:02}:00"), format!(" --maintain {hour}"))
         });
         match (self.installed, self.loaded) {
-            (true, true) => format!("Scheduler  installed and loaded{with}  ({file})"),
+            (true, true) => format!("Scheduler installed and loaded{with}  ({file})"),
             (true, false) => {
-                format!("Scheduler  installed but not loaded; run `chronocopy schedule install{flag}` to load it")
+                format!("Scheduler installed but not loaded; run `chronocopy schedule install{flag}` to load it")
             }
-            (false, false) => "Scheduler  not installed; run `chronocopy schedule install`".into(),
+            (false, false) => "Scheduler not installed; run `chronocopy schedule install`".into(),
             (false, true) => {
-                "Scheduler  loaded, but the agent file is missing; run `chronocopy schedule install` again".into()
+                "Scheduler loaded, but the agent file is missing; run `chronocopy schedule install` again".into()
             }
         }
     }

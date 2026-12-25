@@ -100,7 +100,7 @@ const statusLines = (() => {
     row('oldest snapshot', '2026-12-17 (4 days)'),
     row('dedup ratio', `${gap} ${dedup}`),
     '',
-    'Scheduler  installed and loaded  (~/Library/LaunchAgents/com.chronocopy.backup.plist)',
+    'Scheduler installed and loaded  (~/Library/LaunchAgents/com.chronocopy.backup.plist)',
   ]
 })()
 
