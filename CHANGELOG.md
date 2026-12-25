@@ -16,6 +16,8 @@ All notable changes to chronocopy are listed here. The format follows
 ### Changed
 
 - `llm-guide` leaves those formats out, which makes it less than half as long, and puts the recipes first.
+- Commands that need every snapshot, such as `snapshots`, `versions`, `status` and `ui`, read `jobs` of
+  them at once, so they wait less for the NAS. `check` still reads one at a time.
 - A pattern that matches no file is reported as a warning, also when other patterns match, so the command
   exits with 2.
 - The help of `restore` says how to choose the state, with examples.

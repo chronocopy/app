@@ -149,10 +149,7 @@ impl Scan {
         let Some(source) = Source::find(sources, &key.source) else { return Absence::Excluded };
         let path = key.path.as_str();
         let hidden = self.skipped.contains_key(&key.source)
-            || self.unreadable.iter().any(|(name, folder)| {
-                *name == key.source
-                    && path.strip_prefix(folder.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-            });
+            || self.unreadable.iter().any(|(name, folder)| *name == key.source && pattern::at_or_below(path, folder));
         if hidden {
             return Absence::Unreadable;
         }

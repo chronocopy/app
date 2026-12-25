@@ -260,10 +260,16 @@ impl App {
         }
     }
 
+    /// Whether a job is running, which is then said.
+    fn busy(&mut self) -> bool {
+        let Some(running) = &self.running else { return false };
+        self.notice = format!("Still {}; Esc stops it.", running.job.label());
+        true
+    }
+
     /// Asks for a job, unless one is running.
     pub fn start(&mut self, job: Job) -> Option<Effect> {
-        if let Some(running) = &self.running {
-            self.notice = format!("Still {}; Esc stops it.", running.job.label());
+        if self.busy() {
             return None;
         }
         let interrupt = Interrupt::default();
@@ -598,8 +604,7 @@ impl App {
     }
 
     fn ask_target(&mut self) {
-        if let Some(running) = &self.running {
-            self.notice = format!("Still {}; Esc stops it.", running.job.label());
+        if self.busy() {
             return;
         }
         match self.chosen() {

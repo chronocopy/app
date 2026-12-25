@@ -39,7 +39,7 @@ pub fn run(
     let Session { repo, config, .. } = session;
     let lock = (!options.dry_run).then(|| repo.lock_for_maintenance(&config.host, options.break_lock)).transpose()?;
 
-    let mut hosts = maintenance::load(repo)?;
+    let mut hosts = maintenance::load(repo, config.jobs)?;
     let mine = hosts.entry(config.host.clone()).or_default();
     let selector = &options.selector;
     let mut files = BTreeSet::new();

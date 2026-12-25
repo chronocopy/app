@@ -70,6 +70,17 @@ impl Failure {
     pub fn new(code: Code, message: impl Into<String>, hint: impl Into<String>) -> Self {
         Self { code, message: message.into(), hint: hint.into() }
     }
+
+    /// Any error as a failure to show, with the causes below it in the message.
+    pub fn of(error: &anyhow::Error) -> Self {
+        match error.downcast_ref::<Self>() {
+            Some(failure) => {
+                let causes: String = error.chain().skip(1).map(|cause| format!(": {cause}")).collect();
+                Self { message: format!("{}{causes}", failure.message), ..failure.clone() }
+            }
+            None => Self::new(Code::Error, format!("{error:#}"), ""),
+        }
+    }
 }
 
 impl fmt::Display for Failure {

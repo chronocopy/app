@@ -69,7 +69,7 @@ pub struct ConfigFile {
     /// Name of this Mac in the repository. Defaults to the machine's host name.
     pub host: Option<String>,
     /// How many files are copied by `backup`, or deleted by `cleanup`, `compress` and `purge`, at the same
-    /// time, from 1 to 16 (default: 4).
+    /// time, from 1 to 16 (default: 4). Commands that need every snapshot, except `check`, read as many at once.
     pub jobs: Option<u32>,
     /// Patterns excluded from every source.
     #[serde(default)]

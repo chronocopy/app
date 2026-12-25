@@ -88,13 +88,7 @@ impl<'a> From<&'a Failure> for ErrorDocument<'a> {
 }
 
 fn show_error(error: &anyhow::Error, json: bool) -> ExitCode {
-    let failure = match error.downcast_ref::<Failure>() {
-        Some(failure) => {
-            let causes: String = error.chain().skip(1).map(|cause| format!(": {cause}")).collect();
-            Failure { message: format!("{}{causes}", failure.message), ..failure.clone() }
-        }
-        None => Failure::new(Code::Error, format!("{error:#}"), ""),
-    };
+    let failure = Failure::of(error);
     if json {
         print_json(&ErrorDocument::from(&failure));
     } else {

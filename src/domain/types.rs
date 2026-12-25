@@ -127,6 +127,8 @@ display_inner!(RelPath);
 pub struct Jobs(u32);
 
 impl Jobs {
+    pub const ONE: Self = Self(1);
+
     pub fn new(count: u32) -> Result<Self> {
         ensure!((1..=16).contains(&count), "`jobs` must be from 1 to 16, not {count}");
         Ok(Self(count))

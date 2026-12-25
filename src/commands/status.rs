@@ -87,10 +87,10 @@ pub fn run(session: &Session, now: DateTime<Utc>, max_age: Option<Duration>) -> 
         })
         .collect();
 
-    let mine = repo.manifests(&config.host)?;
+    let mine = repo.manifests(&config.host, config.jobs)?;
     let mut others = LiveSet::default();
     for host in repo.hosts()?.into_iter().filter(|host| host != &config.host) {
-        repo.manifests(&host)?.iter().for_each(|m| others.add(m, m.stored()));
+        repo.manifests(&host, config.jobs)?.iter().for_each(|m| others.add(m, m.stored()));
     }
     let mut latest = LiveSet::default();
     let mut deleted = LiveSet::default();

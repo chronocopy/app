@@ -133,12 +133,16 @@ fn current_mark(store: Store) -> &'static str {
     }
 }
 
-fn file_lines(out: &mut String, list: &[FileInfo]) {
-    for file in list {
-        let size = size::format(file.size);
-        let store = current_mark(file.store);
-        line!(out, "{size:>10}  {}  {}{store}", minute(&file.modified), file.key);
-    }
+fn file_line(out: &mut String, file: &FileInfo, after: &str) {
+    let size = size::format(file.size);
+    let store = current_mark(file.store);
+    line!(out, "{size:>10}  {}  {}{store}{after}", minute(&file.modified), file.key);
+}
+
+/// `3 added, 1 changed`, leaving out what there is none of.
+fn counted<'a>(groups: impl IntoIterator<Item = (&'a str, usize)>) -> String {
+    let some = groups.into_iter().filter(|(_, count)| *count > 0);
+    some.map(|(label, count)| format!("{} {label}", number(count as u64))).collect::<Vec<_>>().join(", ")
 }
 
 impl Text for BackupReport {
@@ -152,15 +156,11 @@ impl Text for BackupReport {
                 ("p", "permissions changed", &source.permissions_changed),
                 ("x", "no longer backed up", &source.no_longer_backed_up),
             ];
-            let counts: Vec<_> = groups
-                .iter()
-                .filter(|(_, _, list)| !list.is_empty())
-                .map(|(_, label, list)| format!("{} {label}", number(list.len() as u64)))
-                .collect();
+            let counts = counted(groups.iter().map(|(_, label, list)| (*label, list.len())));
             if counts.is_empty() {
                 continue;
             }
-            line!(out, "{}: {}", source.name, counts.join(", "));
+            line!(out, "{}: {counts}", source.name);
             if self.dry_run {
                 for (mark, _, list) in groups {
                     for file in list {
@@ -392,11 +392,8 @@ impl Text for LsReport {
             folder_lines(&mut out, &source.folders, source.total);
         }
         for listed in &self.files {
-            let file = &listed.file;
             let deleted = listed.deleted_at.map(|t| format!("  deleted {}", minute(&t))).unwrap_or_default();
-            let size = size::format(file.size);
-            let store = current_mark(file.store);
-            line!(out, "{size:>10}  {}  {}{store}{deleted}", minute(&file.modified), file.key);
+            file_line(&mut out, &listed.file, &deleted);
         }
         match &self.sources {
             Some(sources) => {
@@ -461,15 +458,11 @@ impl Text for ChangesReport {
                 line!(out, "{mark} {size:>10}  {}{}", file.key, current_mark(file.store));
             }
         }
-        let counts: Vec<_> = groups
-            .iter()
-            .filter(|(_, _, list)| !list.is_empty())
-            .map(|(_, label, list)| format!("{} {label}", number(list.len() as u64)))
-            .collect();
+        let counts = counted(groups.iter().map(|(_, label, list)| (*label, list.len())));
         if counts.is_empty() {
             line!(out, "No changes.");
         } else {
-            line!(out, "{}.", counts.join(", "));
+            line!(out, "{counts}.");
         }
         out
     }
@@ -479,7 +472,7 @@ impl Text for RestoreReport {
     fn text(&self) -> String {
         let mut out = String::new();
         if self.dry_run {
-            file_lines(&mut out, &self.files);
+            self.files.iter().for_each(|file| file_line(&mut out, file, ""));
         }
         let verb = if self.dry_run { "Would restore" } else { "Restored" };
         line!(out, "{verb} {}, {} into {}.", files(self.files.len() as u64), size::format(self.bytes), self.to);

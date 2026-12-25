@@ -56,19 +56,30 @@ impl Globs {
         Ok(Self { files: files.build()?, dirs: dirs.build()? })
     }
 
+    /// No pattern, so nothing matches and no name needs looking at.
+    fn is_empty(&self) -> bool {
+        self.dirs.is_empty()
+    }
+
     /// True if the path or any folder above it matches.
     fn matches_path(&self, path: &str) -> bool {
+        if self.is_empty() {
+            return false;
+        }
         let path = composed(path);
         self.files.is_match(&*path) || parents(&path).any(|parent| self.dirs.is_match(parent))
     }
 
     /// True if the folder itself matches.
     fn is_dir_match(&self, dir: &str) -> bool {
-        self.dirs.is_match(&*composed(dir))
+        !self.is_empty() && self.dirs.is_match(&*composed(dir))
     }
 
     /// True if the folder or any folder above it matches.
     fn matches_dir(&self, dir: &str) -> bool {
+        if self.is_empty() {
+            return false;
+        }
         let dir = composed(dir);
         self.dirs.is_match(&*dir) || parents(&dir).any(|parent| self.dirs.is_match(parent))
     }
@@ -77,6 +88,11 @@ impl Globs {
 /// The folders above a relative path, outermost first.
 pub fn parents(path: &str) -> impl Iterator<Item = &str> {
     path.match_indices('/').map(|(i, _)| &path[..i])
+}
+
+/// Whether `path` is `folder` or lies below it, both written with `/`.
+pub fn at_or_below(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// The `.gitignore` files of one source, by the folder that holds each; `""` is the source itself.
@@ -174,7 +190,7 @@ fn located(pattern: &str, sources: &[(&str, &str)], home: &str) -> Result<Vec<St
         .iter()
         .filter_map(|(name, folder)| {
             let folder = composed(folder.trim_end_matches('/'));
-            if *path == *folder || below(&folder, &path).is_some() {
+            if at_or_below(&folder, &path) {
                 return Some(name.to_string());
             }
             below(&path, &folder).map(|rest| format!("{name}/{rest}"))
@@ -238,12 +254,10 @@ impl Selector {
             // Compared part by part and without allocating: the terminal window asks often.
             Some(Only::Literal(path)) => {
                 let (source, below) = path.split_once('/').map_or((path.as_str(), None), |(s, p)| (s, Some(p)));
-                key.source.as_str() == source
-                    && below.is_none_or(|below| {
-                        let rest = key.path.as_str().strip_prefix(below);
-                        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-                    })
+                key.source.as_str() == source && below.is_none_or(|below| at_or_below(key.path.as_str(), below))
             }
+            // Asked for every file of every snapshot, so no name is built when there is nothing to match.
+            None if self.except.is_empty() => true,
             only => {
                 let path = key.to_string();
                 !self.except.matches_path(&path)

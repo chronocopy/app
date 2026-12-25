@@ -21,11 +21,7 @@ use crate::{
         session::{Notifier, Session},
         status,
     },
-    domain::{
-        dates::DateSpec,
-        failure::{Code, Failure},
-        pattern::Selector,
-    },
+    domain::{dates::DateSpec, failure::Failure, pattern::Selector},
     infra::{config::Config, interrupt::Interrupt, repo::Repo},
 };
 
@@ -83,14 +79,8 @@ fn serve(
 }
 
 fn failed(error: &anyhow::Error) -> Reply {
-    match error.downcast_ref::<Failure>() {
-        Some(failure) => {
-            let causes: String = error.chain().skip(1).map(|cause| format!(": {cause}")).collect();
-            let failure = Failure { message: format!("{}{causes}", failure.message), ..failure.clone() };
-            Reply::Failed { code: failure.code, message: failure.to_string() }
-        }
-        None => Reply::Failed { code: Code::Error, message: format!("{error:#}") },
-    }
+    let failure = Failure::of(error);
+    Reply::Failed { code: failure.code, message: failure.to_string() }
 }
 
 fn report(report: &impl Text) -> Reply {
@@ -131,7 +121,7 @@ fn perform(
     let now = Utc::now();
     let backup = |dry_run| backup::Options { dry_run, rehash: false, strict: false, break_lock: false, now };
     Ok(match job {
-        Job::Load => Reply::Loaded(session.repo.manifests(&session.config.host)?),
+        Job::Load => Reply::Loaded(session.repo.manifests(&session.config.host, session.config.jobs)?),
         Job::Status => report(&status::run(session, now, None)?),
         Job::Diff => report(&backup::run(session, backup(true))?),
         Job::Backup => report(&backup::run(session, backup(false))?),
@@ -145,6 +135,7 @@ mod tests {
     use std::{fs, path::Path, time::Duration};
 
     use super::*;
+    use crate::domain::failure::Code;
 
     /// Runs one job and returns how it ended.
     fn run(worker: &Worker, job: Job) -> Reply {

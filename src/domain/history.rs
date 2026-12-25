@@ -32,18 +32,18 @@ impl Event {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct Row {
+#[derive(Debug, Clone, Copy)]
+pub struct Row<'a> {
     pub snapshot: SnapshotId,
     pub event: Event,
     /// Absent when the file is gone.
-    pub entry: Option<FileEntry>,
+    pub entry: Option<&'a FileEntry>,
 }
 
 /// One distinct content of a file.
-#[derive(Debug, Clone)]
-pub struct Version {
-    pub entry: FileEntry,
+#[derive(Debug, Clone, Copy)]
+pub struct Version<'a> {
+    pub entry: &'a FileEntry,
     /// The snapshot that first saw it.
     pub snapshot: SnapshotId,
     /// A large file only has its newest current copy.
@@ -51,20 +51,20 @@ pub struct Version {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct History {
-    pub rows: Vec<Row>,
+pub struct History<'a> {
+    pub rows: Vec<Row<'a>>,
 }
 
-impl History {
+impl<'a> History<'a> {
     /// Newest first: index 0 is `~0`. Snapshots that did not change the content add no version.
-    pub fn versions(&self) -> Vec<Version> {
+    pub fn versions(&self) -> Vec<Version<'a>> {
         let mut versions: Vec<Version> = Vec::new();
         for row in self.rows.iter().rev() {
-            let Some(entry) = &row.entry else { continue };
+            let Some(entry) = row.entry else { continue };
             match versions.last_mut() {
                 // Walking backwards, so an earlier row of the same content moves the first sighting back.
                 Some(last) if last.entry.hash == entry.hash => last.snapshot = row.snapshot,
-                _ => versions.push(Version { entry: entry.clone(), snapshot: row.snapshot, restorable: true }),
+                _ => versions.push(Version { entry, snapshot: row.snapshot, restorable: true }),
             }
         }
         let newest_current = versions.iter().position(|v| v.entry.store == Store::Current);
@@ -76,27 +76,27 @@ impl History {
 }
 
 /// The history of every selected file. `manifests` must be sorted oldest first.
-pub fn histories(manifests: &[Manifest], selector: &Selector) -> BTreeMap<FileKey, History> {
-    let mut all: BTreeMap<FileKey, History> = BTreeMap::new();
-    let mut present: BTreeSet<FileKey> = BTreeSet::new();
+pub fn histories<'a>(manifests: &'a [Manifest], selector: &Selector) -> BTreeMap<&'a FileKey, History<'a>> {
+    let mut all: BTreeMap<&FileKey, History> = BTreeMap::new();
+    let mut present: BTreeSet<&FileKey> = BTreeSet::new();
     for manifest in manifests {
         let tombstoned: BTreeSet<&FileKey> = manifest.deleted.iter().map(|t| &t.file.key).collect();
-        let now: BTreeSet<FileKey> =
-            manifest.files.iter().filter(|f| selector.selects(&f.key)).map(|f| f.key.clone()).collect();
+        let now: BTreeSet<&FileKey> =
+            manifest.files.iter().map(|f| &f.key).filter(|key| selector.selects(key)).collect();
 
         for key in present.difference(&now) {
             let event = if tombstoned.contains(key) { Event::Deleted } else { Event::NoLongerBackedUp };
-            all.entry(key.clone()).or_default().rows.push(Row { snapshot: manifest.id, event, entry: None });
+            all.entry(key).or_default().rows.push(Row { snapshot: manifest.id, event, entry: None });
         }
         for entry in manifest.files.iter().filter(|f| now.contains(&f.key)) {
-            let rows = &mut all.entry(entry.key.clone()).or_default().rows;
-            let before = rows.last().and_then(|row| row.entry.as_ref());
+            let rows = &mut all.entry(&entry.key).or_default().rows;
+            let before = rows.last().and_then(|row| row.entry);
             let event = match before {
                 None => Event::Added,
                 Some(before) if before.hash != entry.hash => Event::Modified,
                 Some(_) => Event::Unchanged,
             };
-            rows.push(Row { snapshot: manifest.id, event, entry: Some(entry.clone()) });
+            rows.push(Row { snapshot: manifest.id, event, entry: Some(entry) });
         }
         present = now;
     }
@@ -114,7 +114,7 @@ mod tests {
     };
 
     /// One snapshot per element: the content and store of `a/f`, or `None` once deleted.
-    fn history(states: &[Option<(&str, Store)>]) -> History {
+    fn manifests(states: &[Option<(&str, Store)>]) -> Vec<Manifest> {
         let key = FileKey::new(SourceName::parse("a").unwrap(), RelPath::parse("f").unwrap());
         let entry = |content: &str, store| FileEntry {
             key: key.clone(),
@@ -125,7 +125,7 @@ mod tests {
             store,
         };
         let mut id = SnapshotId::at(Utc::now());
-        let manifests: Vec<_> = states
+        states
             .iter()
             .map(|state| {
                 id = id.next();
@@ -136,14 +136,18 @@ mod tests {
                 };
                 Manifest::new(HostName::parse("h").unwrap(), id, vec![], files, deleted)
             })
-            .collect();
-        histories(&manifests, &Selector::default()).remove(&key).unwrap_or_default()
+            .collect()
+    }
+
+    fn history(manifests: &[Manifest]) -> History<'_> {
+        histories(manifests, &Selector::default()).into_values().next().unwrap_or_default()
     }
 
     #[test]
     fn only_content_changes_count_as_versions() {
         let object = |content| Some((content, Store::Object));
-        let history = history(&[object("1"), object("1"), object("2"), None, object("2"), object("3")]);
+        let manifests = manifests(&[object("1"), object("1"), object("2"), None, object("2"), object("3")]);
+        let history = history(&manifests);
         let events: Vec<_> = history.rows.iter().map(|row| row.event).collect();
         use Event::*;
         assert_eq!(events, [Added, Unchanged, Modified, Deleted, Added, Modified]);
@@ -155,13 +159,13 @@ mod tests {
 
     #[test]
     fn a_large_file_keeps_only_its_newest_current_copy() {
-        let versions = history(&[
+        let manifests = manifests(&[
             Some(("1", Store::Object)),
             Some(("2", Store::Current)),
             Some(("3", Store::Current)),
             Some(("4", Store::Object)),
-        ])
-        .versions();
+        ]);
+        let versions = history(&manifests).versions();
         assert_eq!(versions.iter().map(|v| v.restorable).collect::<Vec<_>>(), [true, true, false, true]);
     }
 }

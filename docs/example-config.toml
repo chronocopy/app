@@ -2,7 +2,7 @@
 # and use the [smb] section below instead.
 repo = "/Volumes/backup/chronocopy"
 # host = "my-mac"   # set this: the machine's own host name can change with the network
-# jobs = 4        # files `backup` copies at once, 1 to 16
+# jobs = 4        # files copied, or snapshots read, at once, 1 to 16
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 

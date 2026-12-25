@@ -10,7 +10,7 @@ use crate::domain::{
     dates::DateSpec,
     failure::{Code, Failure},
     history::{Event, histories},
-    manifest::Manifest,
+    manifest::{self, Manifest},
     pattern::Selector,
     types::SnapshotId,
 };
@@ -65,7 +65,7 @@ pub fn run(session: &Session, options: &Options) -> Result<ChangesReport> {
         warnings: vec![],
     };
     compare(&manifests, &options.selector, &mut report);
-    report.warnings = options.selector.unmatched(manifests.iter().flat_map(|m| &m.files).map(|entry| &entry.key));
+    report.warnings = options.selector.unmatched(manifest::keys(&manifests));
     Ok(report)
 }
 
@@ -82,7 +82,7 @@ fn compare(manifests: &[Manifest], selector: &Selector, report: &mut ChangesRepo
             Event::Unchanged => continue,
         };
         // A file that is gone has its details in the older snapshot only.
-        let entry = row.entry.as_ref().or_else(|| manifests.first().and_then(|older| older.file(&key)));
+        let entry = row.entry.or_else(|| manifests.first().and_then(|older| older.file(key)));
         list.extend(entry.map(FileInfo::from));
     }
 }
