@@ -6,6 +6,8 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-25
+
 ### Added
 
 - `ls`, `versions`, `changes`, `restore` and `purge` also take real paths, such as `~/.zshrc`, for files
