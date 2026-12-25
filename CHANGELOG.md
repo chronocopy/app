@@ -6,6 +6,17 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-25
+
+### Changed
+
+- `cleanup`, `compress` and `purge` delete `jobs` files at once and ask the NAS less about folders.
+  `compress` with no snapshot to remove no longer reads any snapshot, so it finishes much sooner and
+  does not report a damaged one.
+- `cleanup` and `purge` look only at the files that the history they remove named instead of listing the
+  whole NAS, so they finish much sooner. Files left by interrupted runs are removed by the new
+  `cleanup --sweep`, which lists everything as before. A scheduled `--maintain` run does not sweep.
+
 ## [1.2.0] - 2026-12-24
 
 ### Added

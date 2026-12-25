@@ -104,6 +104,9 @@ pub enum Command {
         /// Needed when there is no terminal; with one, cleanup does not ask
         #[arg(long)]
         yes: bool,
+        /// Also remove files left by interrupted runs; lists the whole repository, which can take minutes
+        #[arg(long)]
+        sweep: bool,
         #[arg(long, help = BREAK_LOCKS)]
         break_lock: bool,
     },

@@ -194,6 +194,9 @@ Options:
       --yes
           Needed when there is no terminal; with one, cleanup does not ask
 
+      --sweep
+          Also remove files left by interrupted runs; lists the whole repository, which can take minutes
+
       --break-lock
           Clear locks left by crashed runs; look at `chronocopy ps` first
 

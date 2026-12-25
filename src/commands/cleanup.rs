@@ -1,4 +1,5 @@
-//! `cleanup`: drop history older than the retention period, then whatever nothing refers to.
+//! `cleanup`: drop history older than the retention period, then the stored files that only it named. With
+//! `sweep`, list the whole repository and drop whatever nothing refers to.
 
 use std::collections::BTreeSet;
 
@@ -10,6 +11,8 @@ use serde::Serialize;
 use super::{Count, maintenance, report, session::Session};
 use crate::domain::{
     failure::{Code, Failure},
+    manifest::Manifest,
+    refs::StoredFile,
     retention,
     types::{FileKey, SnapshotId},
 };
@@ -19,6 +22,8 @@ pub struct Options {
     pub keep_days: Option<u32>,
     pub dry_run: bool,
     pub break_lock: bool,
+    /// Also remove the leftovers of interrupted runs, which only a listing of the repository finds.
+    pub sweep: bool,
     pub now: DateTime<Utc>,
 }
 
@@ -48,7 +53,11 @@ pub fn run(session: &Session, options: Options) -> Result<CleanupReport> {
     let mine = hosts.entry(config.host.clone()).or_default();
     let ids: Vec<_> = mine.snapshots.iter().map(|m| m.id).collect();
     let removed = retention::expired(&ids, options.now, days);
-    mine.snapshots.retain(|manifest| !removed.contains(&manifest.id));
+    let (dropped, kept): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut mine.snapshots).into_iter().partition(|manifest| removed.contains(&manifest.id));
+    mine.snapshots = kept;
+    let mut named: BTreeSet<_> =
+        dropped.iter().flat_map(Manifest::stored).map(|entry| StoredFile::of(&config.host, entry)).collect();
 
     let mut expired = BTreeSet::new();
     let edited = mine.edit(|manifest| {
@@ -56,13 +65,15 @@ pub fn run(session: &Session, options: Options) -> Result<CleanupReport> {
             let old = retention::tombstone_expired(tombstone, options.now, days);
             if old {
                 expired.insert(tombstone.file.key.clone());
+                named.insert(StoredFile::of(&config.host, &tombstone.file));
             }
             !old
         });
     });
 
-    let stored = repo.stored_files()?;
-    let unreferenced = maintenance::unreferenced(&stored, &maintenance::live(&hosts));
+    let live = maintenance::live(&hosts);
+    let stored = if options.sweep { repo.stored_files()? } else { maintenance::find_dropped(repo, named, &live)? };
+    let unreferenced = maintenance::unreferenced(&stored, &live);
     let report = CleanupReport {
         dry_run: options.dry_run,
         keep_days: days,
@@ -77,7 +88,7 @@ pub fn run(session: &Session, options: Options) -> Result<CleanupReport> {
         // References go before the files, so an interrupted run never leaves one dangling.
         edited.save(repo)?;
         report.snapshots_removed.iter().try_for_each(|id| repo.delete_snapshot(&config.host, *id))?;
-        maintenance::remove(repo, &unreferenced)?;
+        maintenance::remove(repo, &unreferenced, config.jobs)?;
         repo.clear_temporary()?;
     }
     Ok(report)

@@ -1,12 +1,16 @@
 //! What `cleanup`, `compress` and `purge` share: the whole repository in memory, changed and then written back.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
 
 use super::Count;
 use crate::{
-    domain::{manifest::Manifest, refs::LiveSet, types::HostName},
+    domain::{
+        manifest::Manifest,
+        refs::{LiveSet, StoredFile},
+        types::{HostName, Jobs},
+    },
     infra::repo::{Found, Repo, orphans},
 };
 
@@ -64,6 +68,13 @@ pub fn live(states: &BTreeMap<HostName, HostState>) -> LiveSet {
     LiveSet::of(states.values().flat_map(HostState::manifests))
 }
 
+/// What is on the share of the files that removed history named and `live` does not. Looking at only these is far
+/// quicker than listing the repository. `unreferenced` still has to judge what comes back.
+pub fn find_dropped(repo: &Repo, mut named: BTreeSet<StoredFile>, live: &LiveSet) -> Result<Vec<Found>> {
+    named.retain(|file| !live.contains(file));
+    repo.find(&named)
+}
+
 /// The stored files that no manifest refers to.
 pub fn unreferenced<'a>(stored: &'a [Found], live: &LiveSet) -> Vec<&'a Found> {
     orphans(stored, live.iter().map(|(file, _)| file))
@@ -73,8 +84,8 @@ pub fn count(found: &[&Found]) -> Count {
     found.iter().map(|found| found.size).collect()
 }
 
-pub fn remove(repo: &Repo, found: &[&Found]) -> Result<()> {
-    found.iter().try_for_each(|found| repo.remove(&found.file))
+pub fn remove(repo: &Repo, found: &[&Found], jobs: Jobs) -> Result<()> {
+    repo.remove_all(&found.iter().map(|found| &found.file).collect::<Vec<_>>(), jobs)
 }
 
 #[cfg(test)]

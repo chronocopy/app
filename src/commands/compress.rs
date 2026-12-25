@@ -47,24 +47,34 @@ pub fn run(session: &Session, options: Options) -> Result<CompressReport> {
         return Err(Failure::new(Code::Usage, "it is not set which days to compress", hint).into());
     };
     let lock = (!options.dry_run).then(|| repo.lock_for_maintenance(&config.host, options.break_lock)).transpose()?;
+    let warnings = lock.iter().flat_map(|lock| lock.recovered.iter().cloned()).collect();
+
+    // Without a snapshot to remove there is nothing to free, and reading every manifest takes long.
+    let surplus_of = |ids: &[SnapshotId]| retention::daily_surplus(ids, options.now, days, &Local);
+    if surplus_of(&repo.snapshot_ids(&config.host)?).is_empty() {
+        return Ok(CompressReport {
+            dry_run: options.dry_run,
+            after_days: days,
+            snapshots_removed: vec![],
+            versions_removed: 0,
+            files: vec![],
+            freed: Count::default(),
+            warnings,
+        });
+    }
 
     let mut hosts = maintenance::load(repo)?;
     let mine = hosts.entry(config.host.clone()).or_default();
     let ids: Vec<_> = mine.snapshots.iter().map(|m| m.id).collect();
-    let surplus = retention::daily_surplus(&ids, options.now, days, &Local);
+    let surplus = surplus_of(&ids);
     let (removed, kept): (Vec<_>, Vec<_>) =
         std::mem::take(&mut mine.snapshots).into_iter().partition(|manifest| surplus.contains(&manifest.id));
     mine.snapshots = kept;
 
-    // Only what the removed snapshots named is looked at; other leftovers are `cleanup`'s business.
+    // Only what the removed snapshots named is looked at; other leftovers are `cleanup --sweep`'s business.
     let live = maintenance::live(&hosts);
-    let named: BTreeSet<StoredFile> = removed
-        .iter()
-        .flat_map(Manifest::stored)
-        .map(|entry| StoredFile::of(&config.host, entry))
-        .filter(|file| !live.contains(file))
-        .collect();
-    let stored = repo.find(&named)?;
+    let named = removed.iter().flat_map(Manifest::stored).map(|entry| StoredFile::of(&config.host, entry)).collect();
+    let stored = maintenance::find_dropped(repo, named, &live)?;
     // Also keeps a file that is live under another case or Unicode form of its name.
     let doomed = maintenance::unreferenced(&stored, &live);
 
@@ -92,14 +102,14 @@ pub fn run(session: &Session, options: Options) -> Result<CompressReport> {
         files: lost.iter().map(|(key, _)| (*key).clone()).collect::<BTreeSet<_>>().into_iter().collect(),
         freed: maintenance::count(&doomed),
         snapshots_removed: surplus,
-        warnings: lock.iter().flat_map(|lock| lock.recovered.iter().cloned()).collect(),
+        warnings,
     };
 
     if !options.dry_run {
         session.interrupt.check()?;
         // Manifests go before the files, so an interrupted run never leaves a reference dangling.
         report.snapshots_removed.iter().try_for_each(|id| repo.delete_snapshot(&config.host, *id))?;
-        maintenance::remove(repo, &doomed)?;
+        maintenance::remove(repo, &doomed, config.jobs)?;
     }
     Ok(report)
 }

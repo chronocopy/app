@@ -121,7 +121,7 @@ A typical configuration looks like this:
 ```toml
 repo = "/Volumes/backup/chronocopy"   # or use [smb], see below
 host = "my-mac"
-jobs = 4   # files copied at once
+jobs = 4   # files copied or deleted at once
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]
 
@@ -146,8 +146,8 @@ compress_after_days = 7
   treat a new name as the start of a completely new history.
 - **`jobs`** is how many files `backup` copies at the same time, from 1 to 16. It is 4 when you leave
   it out. Every file has to wait for the NAS to answer several times, so copying a few at once makes
-  a backup with many small files much faster. Like `host`, it has to stand above the first section in
-  square brackets.
+  a backup with many small files much faster. `cleanup`, `compress` and `purge` delete that many at
+  once. Like `host`, it has to stand above the first section in square brackets.
 - **`[[source]]`** describes one folder that you want to back up, and you can add as many of these
   blocks as you like, as long as each one has its own unique `name`.
 
@@ -444,6 +444,18 @@ You can use an option such as `--keep-days 60` to override the `retention.keep_d
 run. Every date inside the retention period remains fully restorable, and the newest snapshot is never
 removed. A file that you have deleted is kept for the whole period as well, counted from the backup
 that first noticed that it was gone.
+
+To stay quick, `cleanup`, `compress` and `purge` look only at the files that the history they remove has
+named. A backup or one of these three that was interrupted can leave a file on the NAS that no snapshot
+names. It does
+no harm and only takes up space. To find and remove such files, run:
+
+```bash
+chronocopy cleanup --sweep
+```
+
+This lists every stored file, which can take many minutes over the network, so you need it only now and
+then. The scheduled maintenance does not do it.
 
 The **`compress`** command keeps the hourly detail for recent days only. It reduces every older day to
 its last snapshot:

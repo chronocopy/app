@@ -329,9 +329,9 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
         Command::Check { quick, no_progress } => {
             emit(&context.showing_progress(!(no_progress || json)).with_session(|s| check::run(s, quick))?, json)
         }
-        Command::Cleanup { keep_days, dry_run, yes, break_lock } => {
+        Command::Cleanup { keep_days, dry_run, yes, sweep, break_lock } => {
             confirm::unattended("cleanup", dry_run, yes)?;
-            let options = cleanup::Options { keep_days, dry_run, break_lock, now };
+            let options = cleanup::Options { keep_days, dry_run, break_lock, sweep, now };
             emit(&context.with_session(|s| cleanup::run(s, options))?, json)
         }
         Command::Compress { after_days, dry_run, yes, break_lock } => {

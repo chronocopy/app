@@ -57,10 +57,10 @@ pub fn run(
         manifest.deleted.retain(|tombstone| !selector.selects(&tombstone.file.key));
     });
 
-    let stored = repo.stored_files()?;
-    let mut doomed = maintenance::unreferenced(&stored, &maintenance::live(&hosts));
-    // Other leftovers are `cleanup`'s business.
-    doomed.retain(|found| matched.contains(&found.file));
+    // Only what the matched entries named is looked at; other leftovers are `cleanup --sweep`'s business.
+    let live = maintenance::live(&hosts);
+    let stored = maintenance::find_dropped(repo, matched, &live)?;
+    let doomed = maintenance::unreferenced(&stored, &live);
 
     let report = PurgeReport {
         dry_run: options.dry_run,
@@ -77,7 +77,7 @@ pub fn run(
         confirm(&report)?;
         session.interrupt.check()?;
         edited.save(repo)?;
-        maintenance::remove(repo, &doomed)?;
+        maintenance::remove(repo, &doomed, session.config.jobs)?;
     }
     Ok(report)
 }

@@ -4,11 +4,13 @@ pub mod lock;
 pub mod speedtest;
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     fs::{self, File},
     io::{self, ErrorKind, Write},
+    panic,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    thread,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -22,7 +24,7 @@ use crate::{
         failure::{Code, Failure},
         manifest::{FORMAT, Manifest, TOOL_VERSION},
         refs::{self, StoredFile},
-        types::{ContentHash, FileKey, HostName, RelPath, SnapshotId, SourceName},
+        types::{ContentHash, FileKey, HostName, Jobs, RelPath, SnapshotId, SourceName},
     },
     infra::{
         files::{Copied, CopyError, Temporary, copy_atomic, mtime_nanos, same_time, system_time},
@@ -245,6 +247,11 @@ impl Repo {
     /// repository, which takes many minutes over SMB. Like that listing, it never goes through a symlink.
     pub fn find<'a>(&self, files: impl IntoIterator<Item = &'a StoredFile>) -> Result<Vec<Found>> {
         let mut found = Vec::new();
+        // Many files share folders, and each look is a round trip to the server.
+        let mut real = HashMap::new();
+        let mut is_folder = |folder: &Path| {
+            *real.entry(folder.to_path_buf()).or_insert_with(|| fs::symlink_metadata(folder).is_ok_and(|m| m.is_dir()))
+        };
         for file in files {
             let path = self.path_of(file);
             let metadata = match fs::symlink_metadata(&path) {
@@ -252,22 +259,49 @@ impl Repo {
                 metadata => metadata.with_context(|| format!("cannot look at {}", path.display()))?,
             };
             let mut folders = path.ancestors().skip(1).take_while(|folder| *folder != self.root);
-            if metadata.is_file() && folders.all(|folder| fs::symlink_metadata(folder).is_ok_and(|m| m.is_dir())) {
+            if metadata.is_file() && folders.all(&mut is_folder) {
                 found.push(Found { file: file.clone(), size: metadata.len() });
             }
         }
         Ok(found)
     }
 
-    pub fn remove(&self, file: &StoredFile) -> Result<()> {
-        let path = self.path_of(file);
-        ignore_missing(fs::remove_file(&path)).with_context(|| format!("cannot delete {}", path.display()))?;
-        // Tidy up emptied folders; removing a folder that still has content fails harmlessly.
-        let top = self.root.join(match file {
-            StoredFile::Object(_) => "objects",
-            StoredFile::Current(..) => "current",
+    /// Deletes stored files, `jobs` at a time, and then the folders that this emptied, trying each folder once
+    /// however many files left it. The first file that cannot be deleted ends the run.
+    pub fn remove_all(&self, files: &[&StoredFile], jobs: Jobs) -> Result<()> {
+        let (next, failed) = (AtomicUsize::new(0), AtomicBool::new(false));
+        let work = || -> Result<()> {
+            while !failed.load(Ordering::SeqCst)
+                && let Some(file) = files.get(next.fetch_add(1, Ordering::SeqCst))
+            {
+                let path = self.path_of(file);
+                ignore_missing(fs::remove_file(&path))
+                    .with_context(|| format!("cannot delete {}", path.display()))
+                    .inspect_err(|_| failed.store(true, Ordering::SeqCst))?;
+            }
+            Ok(())
+        };
+        thread::scope(|scope| {
+            let workers: Vec<_> = (0..files.len().min(jobs.get() as usize)).map(|_| scope.spawn(work)).collect();
+            workers
+                .into_iter()
+                .try_for_each(|worker| worker.join().unwrap_or_else(|payload| panic::resume_unwind(payload)))
+        })?;
+
+        let mut emptied = BTreeSet::new();
+        for file in files {
+            let top = self.root.join(match file {
+                StoredFile::Object(_) => "objects",
+                StoredFile::Current(..) => "current",
+            });
+            let path = self.path_of(file);
+            emptied.extend(path.ancestors().skip(1).take_while(|folder| *folder != top).map(Path::to_path_buf));
+        }
+        // A folder sorts before what is in it, so this goes from the inside out. Removing a folder that still
+        // has content fails harmlessly.
+        emptied.iter().rev().for_each(|folder| {
+            let _ = fs::remove_dir(folder);
         });
-        let _ = path.ancestors().skip(1).take_while(|folder| *folder != top).try_for_each(fs::remove_dir);
         Ok(())
     }
 
@@ -440,12 +474,42 @@ mod tests {
         let found: Vec<_> = repo.stored_files().unwrap().into_iter().map(|found| found.file).collect();
         assert_eq!(found, [object.clone(), current.clone()]);
 
-        repo.remove(&current).unwrap();
+        let remove = |file: &StoredFile| repo.remove_all(&[file], Jobs::default()).unwrap();
+        remove(&current);
         assert!(!root.join("current/h").exists(), "emptied folders are tidied up");
         assert!(root.join("current/loose-file").exists() && root.join("objects/readme.txt").exists());
-        repo.remove(&object).unwrap();
-        repo.remove(&object).unwrap();
+        remove(&object);
+        remove(&object);
         assert!(root.join("objects").exists() && root.join("current").exists());
+    }
+
+    #[test]
+    fn many_files_are_removed_at_once_and_only_emptied_folders_go_with_them() {
+        let (_folder, repo) = repository();
+        let current = |path: String| {
+            let key = FileKey::new(SourceName::parse("docs").unwrap(), RelPath::parse(&path).unwrap());
+            StoredFile::Current(HostName::parse("h").unwrap(), key)
+        };
+        let put = |file: &StoredFile| {
+            let path = repo.path_of(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x").unwrap();
+        };
+        let mut doomed: Vec<_> = (0..50).map(|n| current(format!("gone/{}/f{n}", n % 3))).collect();
+        doomed.extend((0..50u32).map(|n| StoredFile::Object(blake3::hash(&n.to_le_bytes()).into())));
+        doomed.extend((0..10).map(|n| current(format!("shared/deep/f{n}"))));
+        doomed.iter().for_each(put);
+        let kept = current("shared/kept".into());
+        put(&kept);
+        // One that is already gone does not stop the others.
+        doomed.push(current("never/there".into()));
+
+        repo.remove_all(&doomed.iter().collect::<Vec<_>>(), Jobs::new(8).unwrap()).unwrap();
+
+        let left: Vec<_> = repo.stored_files().unwrap().into_iter().map(|found| found.file).collect();
+        assert_eq!(left, [kept]);
+        let entries = |folder: &str| fs::read_dir(repo.root().join(folder)).unwrap().count();
+        assert_eq!((entries("objects"), entries("current/h/docs"), entries("current/h/docs/shared")), (0, 1, 1));
     }
 
     #[test]

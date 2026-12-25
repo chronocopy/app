@@ -12,7 +12,7 @@ use chronocopy::{
     },
     domain::failure::{Code, Failure},
 };
-use support::Env;
+use support::{Env, at, back_up_at};
 
 fn first_file(folder: &Path) -> std::path::PathBuf {
     let mut names: Vec<_> = fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()).collect();
@@ -20,7 +20,7 @@ fn first_file(folder: &Path) -> std::path::PathBuf {
     names.remove(0)
 }
 
-/// A stored file that no manifest refers to, which `cleanup` is meant to remove.
+/// A stored file that no manifest refers to, which `cleanup --sweep` is meant to remove.
 fn leave_an_orphan(env: &Env) -> std::path::PathBuf {
     let hex = blake3::hash(b"nobody needs this").to_hex().to_string();
     let path = env.repo().join("objects").join(&hex[..2]).join(&hex[2..4]).join(&hex);
@@ -32,10 +32,11 @@ fn leave_an_orphan(env: &Env) -> std::path::PathBuf {
 #[test]
 fn maintenance_deletes_nothing_while_a_manifest_cannot_be_read() {
     let env = Env::new();
+    // Two snapshots of one past day, so that `compress` has one to remove and reads the manifests.
     env.write("docs/a.txt", "first");
-    env.run(&["backup"]).exits(0);
+    back_up_at(&env, at(10, 9));
     env.write("docs/a.txt", "second version");
-    env.run(&["backup"]).exits(0);
+    back_up_at(&env, at(10, 15));
     let orphan = leave_an_orphan(&env);
 
     let snapshot = first_file(&env.repo().join("snapshots/testmac"));
@@ -44,7 +45,7 @@ fn maintenance_deletes_nothing_while_a_manifest_cannot_be_read() {
     let before = (env.count("objects"), env.count("snapshots"), env.count("inventory"));
 
     for arguments in [
-        &["cleanup", "--keep-days", "1", "--yes"][..],
+        &["cleanup", "--keep-days", "1", "--sweep", "--yes"][..],
         &["compress", "--after-days", "0", "--yes"],
         &["purge", "--yes", "docs"],
     ] {
@@ -56,7 +57,7 @@ fn maintenance_deletes_nothing_while_a_manifest_cannot_be_read() {
 
     // The same command does delete the orphan once everything can be read.
     fs::write(&snapshot, good).unwrap();
-    env.run(&["cleanup", "--keep-days", "1", "--yes"]).exits(0);
+    env.run(&["cleanup", "--keep-days", "1", "--sweep", "--yes"]).exits(0);
     assert!(!orphan.exists());
 }
 
