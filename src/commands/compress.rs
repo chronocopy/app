@@ -63,7 +63,7 @@ pub fn run(session: &Session, options: Options) -> Result<CompressReport> {
         });
     }
 
-    let mut hosts = maintenance::load(repo)?;
+    let mut hosts = maintenance::load(repo, config.jobs)?;
     let mine = hosts.entry(config.host.clone()).or_default();
     let ids: Vec<_> = mine.snapshots.iter().map(|m| m.id).collect();
     let surplus = surplus_of(&ids);

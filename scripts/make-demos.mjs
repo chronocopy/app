@@ -90,7 +90,7 @@ const statusLines = (() => {
     ...src.map(s => `  ${s.name.padEnd(names)} ${s.path.padEnd(paths)} ${num(s.files).padStart(9)} ${size(s.bytes).padStart(10)}   ${s.pending}`),
     `  ${'total'.padEnd(width)} ${num(sum(src.map(s => ({ size: s.files })))).padStart(9)} ${size(sum(src.map(s => ({ size: s.bytes })))).padStart(10)}`,
     '',
-    `NAS  ${nas}  (host my-mac)`,
+    `NAS ${nas} (host my-mac)`,
     row('latest snapshot', `${`${latest.time} (${latest.age} ago)`.padEnd(26)} ${size(latest.bytes)}`),
     row('older versions (history)', `${gap} ${size(9.3 * GB)}`),
     row('deleted files (kept)', `${gap} ${size(1.2 * GB)}`),
@@ -100,7 +100,7 @@ const statusLines = (() => {
     row('oldest snapshot', '2026-12-17 (4 days)'),
     row('dedup ratio', `${gap} ${dedup}`),
     '',
-    'Scheduler  installed and loaded  (~/Library/LaunchAgents/com.chronocopy.backup.plist)',
+    'Scheduler installed and loaded (~/Library/LaunchAgents/com.chronocopy.backup.plist)',
   ]
 })()
 

@@ -23,7 +23,7 @@ use crate::{
     domain::{
         dates::DateSpec,
         failure::{Code, Failure},
-        manifest::{FileEntry, Manifest},
+        manifest::{self, FileEntry, Manifest},
         pattern::Selector,
         refs::StoredFile,
         types::{FileKey, SnapshotId, Store},
@@ -126,27 +126,24 @@ struct Selection {
 /// The files to restore. `--version` has to read every snapshot, which is then handed back for reuse.
 fn select(session: &Session, options: &Options) -> Result<(Selection, Option<Vec<Manifest>>)> {
     if let Some(back) = options.version {
-        let manifests = session.repo.manifests(&session.config.host)?;
+        let manifests = session.repo.manifests(&session.config.host, session.config.jobs)?;
         let picks = history::pick_versions(&manifests, &options.selector, back);
         if picks.found.is_empty() && !picks.current_only.is_empty() {
             let message = picks.warnings(back).join("; ");
             bail!(Failure::new(Code::NotFound, message, "Restore ~0, the newest copy."));
         }
-        let warnings = picks.warnings(back);
-        let files = picks.found.into_iter().map(|version| version.entry).collect();
+        let unmatched = options.selector.unmatched(manifest::keys(&manifests));
+        let warnings = unmatched.into_iter().chain(picks.warnings(back)).collect();
+        let files = picks.found.iter().map(|version| version.entry.clone()).collect();
         return Ok((Selection { snapshot: None, files, warnings }, Some(manifests)));
     }
     if options.date.is_none() && !options.deleted {
-        bail!(Failure::new(Code::Usage, "nothing says which state to restore", "Pass --date or --version."));
+        bail!(Failure::new(Code::Usage, "nothing says which state to restore", "Pass --date, --version or --deleted."));
     }
     let manifest = history::resolve(session, options.date.as_ref())?;
-    let wanted = |entry: &&FileEntry| options.selector.selects(&entry.key);
-    let files = if options.deleted {
-        manifest.deleted.iter().map(|t| &t.file).filter(wanted).cloned().collect()
-    } else {
-        manifest.files.iter().filter(wanted).cloned().collect()
-    };
-    Ok((Selection { snapshot: Some(manifest.id), files, warnings: vec![] }, None))
+    let (picked, warnings) = history::select(&manifest, &options.selector, options.deleted);
+    let files = picked.into_iter().map(|(entry, _)| entry.clone()).collect();
+    Ok((Selection { snapshot: Some(manifest.id), files, warnings }, None))
 }
 
 struct FileOutcome {
@@ -220,7 +217,7 @@ pub fn run(session: &Session, options: &Options) -> Result<RestoreReport> {
     let manifests = match loaded {
         Some(manifests) => manifests,
         None if files.iter().any(|entry| entry.store == Store::Current) => {
-            session.repo.manifests(&session.config.host)?
+            session.repo.manifests(&session.config.host, session.config.jobs)?
         }
         None => vec![],
     };

@@ -1,8 +1,6 @@
 //! `repo speedtest`: how fast the repository takes and gives back one large file and many small ones.
 
 use std::{
-    panic,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -17,8 +15,12 @@ use crate::{
     domain::{
         failure::{Code, Failure},
         size,
+        types::Jobs,
     },
-    infra::repo::speedtest::{Noise, Scratch},
+    infra::{
+        parallel,
+        repo::speedtest::{Noise, Scratch},
+    },
 };
 
 /// The small files add up to the size of the large one.
@@ -106,18 +108,18 @@ pub fn run(session: &Session, options: Options) -> Result<SpeedtestReport> {
     }
 
     let noise = Noise::new(now.timestamp_nanos_opt().unwrap_or_default().unsigned_abs());
-    let jobs = config.jobs.get();
+    let jobs = config.jobs;
     let (mut large, mut small) = (Vec::new(), Vec::new());
     for _ in 0..rounds {
         let phases = ["Writing the large file…", "Reading the large file…"];
-        large.push(measure(session, &noise, phases, 1, size, 1)?);
+        large.push(measure(session, &noise, phases, 1, size, Jobs::ONE)?);
         let phases = ["Writing the small files…", "Reading the small files…"];
         small.push(measure(session, &noise, phases, SMALL_FILES, file_size, jobs)?);
     }
 
     Ok(SpeedtestReport {
         repository: repo.root().display().to_string(),
-        jobs,
+        jobs: jobs.get(),
         large: Measured::new(1, size, &large),
         small: Measured::new(SMALL_FILES, file_size, &small),
         warnings: lock.recovered.clone(),
@@ -131,19 +133,19 @@ fn measure(
     phases: [&'static str; 2],
     files: u64,
     size: u64,
-    jobs: u32,
+    jobs: Jobs,
 ) -> Result<(Duration, Duration)> {
     let Session { repo, interrupt, progress, .. } = session;
     let go_on = || interrupt.check();
 
     progress.emit(Event::Phase(phases[0]));
     let started = Instant::now();
-    let written = several(jobs, files as usize, |_| repo.write_scratch(size, noise, &go_on))?;
+    let written = parallel::run(jobs, files as usize, |_| repo.write_scratch(size, noise, &go_on))?;
     let write = started.elapsed();
 
     progress.emit(Event::Phase(phases[1]));
     let started = Instant::now();
-    several(jobs, written.len(), |index| written[index].read(&go_on))?;
+    parallel::run(jobs, written.len(), |index| written[index].read(&go_on))?;
     let read = started.elapsed();
 
     progress.emit(Event::Phase("Deleting the test files…"));
@@ -151,34 +153,9 @@ fn measure(
     Ok((write, read))
 }
 
-/// Runs `task` for every index below `count`, `jobs` at a time, and takes no new one after an error. The
-/// results are in no particular order.
-fn several<T: Send>(jobs: u32, count: usize, task: impl Fn(usize) -> Result<T> + Sync) -> Result<Vec<T>> {
-    let (next, failed) = (AtomicUsize::new(0), AtomicBool::new(false));
-    let work = || -> Result<Vec<T>> {
-        let mut done = Vec::new();
-        while !failed.load(Ordering::SeqCst) {
-            let index = next.fetch_add(1, Ordering::SeqCst);
-            if index >= count {
-                break;
-            }
-            done.push(task(index).inspect_err(|_| failed.store(true, Ordering::SeqCst))?);
-        }
-        Ok(done)
-    };
-    thread::scope(|scope| {
-        let workers: Vec<_> = (0..(jobs as usize).min(count)).map(|_| scope.spawn(work)).collect();
-        let mut done = Vec::with_capacity(count);
-        for worker in workers {
-            done.extend(worker.join().unwrap_or_else(|payload| panic::resume_unwind(payload))?);
-        }
-        Ok(done)
-    })
-}
-
 /// Deleting one file takes a round trip, so they too go `jobs` at a time.
-fn discard(mut files: Vec<Scratch>, jobs: u32) {
-    let share = files.len().div_ceil(jobs as usize).max(1);
+fn discard(mut files: Vec<Scratch>, jobs: Jobs) {
+    let share = files.len().div_ceil(jobs.get() as usize).max(1);
     thread::scope(|scope| {
         while !files.is_empty() {
             let part = files.split_off(files.len().saturating_sub(share));

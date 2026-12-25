@@ -6,7 +6,7 @@ use chrono::{DateTime, FixedOffset};
 
 use crate::{
     commands::{
-        FileInfo, Freshness, Report,
+        Count, FileInfo, FolderTotal, Freshness, Report,
         backup::{BackupReport, FileChange},
         changes::ChangesReport,
         check::CheckReport,
@@ -133,12 +133,16 @@ fn current_mark(store: Store) -> &'static str {
     }
 }
 
-fn file_lines(out: &mut String, list: &[FileInfo]) {
-    for file in list {
-        let size = size::format(file.size);
-        let store = current_mark(file.store);
-        line!(out, "{size:>10}  {}  {}{store}", minute(&file.modified), file.key);
-    }
+fn file_line(out: &mut String, file: &FileInfo, after: &str) {
+    let size = size::format(file.size);
+    let store = current_mark(file.store);
+    line!(out, "{size:>10}  {}  {}{store}{after}", minute(&file.modified), file.key);
+}
+
+/// `3 added, 1 changed`, leaving out what there is none of.
+fn counted<'a>(groups: impl IntoIterator<Item = (&'a str, usize)>) -> String {
+    let some = groups.into_iter().filter(|(_, count)| *count > 0);
+    some.map(|(label, count)| format!("{} {label}", number(count as u64))).collect::<Vec<_>>().join(", ")
 }
 
 impl Text for BackupReport {
@@ -152,15 +156,11 @@ impl Text for BackupReport {
                 ("p", "permissions changed", &source.permissions_changed),
                 ("x", "no longer backed up", &source.no_longer_backed_up),
             ];
-            let counts: Vec<_> = groups
-                .iter()
-                .filter(|(_, _, list)| !list.is_empty())
-                .map(|(_, label, list)| format!("{} {label}", number(list.len() as u64)))
-                .collect();
+            let counts = counted(groups.iter().map(|(_, label, list)| (*label, list.len())));
             if counts.is_empty() {
                 continue;
             }
-            line!(out, "{}: {}", source.name, counts.join(", "));
+            line!(out, "{}: {counts}", source.name);
             if self.dry_run {
                 for (mark, _, list) in groups {
                     for file in list {
@@ -225,7 +225,7 @@ impl Text for StatusReport {
         line!(out);
 
         let nas = &self.nas;
-        line!(out, "NAS  {}  (host {})", nas.repository, nas.host);
+        line!(out, "NAS {} (host {})", nas.repository, nas.host);
         let row = |out: &mut String, label: &str, value: String| line!(out, "  {label:<30} {value}");
         let latest = nas.latest_snapshot.map_or_else(|| "none".into(), |t| minute(&t));
         let latest = format!("{latest} ({} ago)", age(&self.freshness));
@@ -387,15 +387,25 @@ impl Text for LsReport {
         if let Some(id) = self.snapshot {
             line!(out, "Snapshot {id}");
         }
-        for listed in &self.files {
-            let file = &listed.file;
-            let deleted = listed.deleted_at.map(|t| format!("  deleted {}", minute(&t))).unwrap_or_default();
-            let size = size::format(file.size);
-            let store = current_mark(file.store);
-            line!(out, "{size:>10}  {}  {}{store}{deleted}", minute(&file.modified), file.key);
+        for source in self.sources.iter().flatten() {
+            line!(out, "source {}", source.name);
+            folder_lines(&mut out, &source.folders, source.total);
         }
-        let bytes = self.files.iter().map(|f| f.file.size).sum();
-        line!(out, "{}, {}", files(self.files.len() as u64), size::format(bytes));
+        for listed in &self.files {
+            let deleted = listed.deleted_at.map(|t| format!("  deleted {}", minute(&t))).unwrap_or_default();
+            file_line(&mut out, &listed.file, &deleted);
+        }
+        match &self.sources {
+            Some(sources) => {
+                let count = sources.iter().map(|source| source.total.files).sum();
+                let bytes = sources.iter().map(|source| source.total.bytes).sum();
+                line!(out, "{}, {} in total", files(count), size::format(bytes));
+            }
+            None => {
+                let bytes = self.files.iter().map(|f| f.file.size).sum();
+                line!(out, "{}, {}", files(self.files.len() as u64), size::format(bytes));
+            }
+        }
         out
     }
 }
@@ -448,15 +458,11 @@ impl Text for ChangesReport {
                 line!(out, "{mark} {size:>10}  {}{}", file.key, current_mark(file.store));
             }
         }
-        let counts: Vec<_> = groups
-            .iter()
-            .filter(|(_, _, list)| !list.is_empty())
-            .map(|(_, label, list)| format!("{} {label}", number(list.len() as u64)))
-            .collect();
+        let counts = counted(groups.iter().map(|(_, label, list)| (*label, list.len())));
         if counts.is_empty() {
             line!(out, "No changes.");
         } else {
-            line!(out, "{}.", counts.join(", "));
+            line!(out, "{counts}.");
         }
         out
     }
@@ -466,7 +472,7 @@ impl Text for RestoreReport {
     fn text(&self) -> String {
         let mut out = String::new();
         if self.dry_run {
-            file_lines(&mut out, &self.files);
+            self.files.iter().for_each(|file| file_line(&mut out, file, ""));
         }
         let verb = if self.dry_run { "Would restore" } else { "Restored" };
         line!(out, "{verb} {}, {} into {}.", files(self.files.len() as u64), size::format(self.bytes), self.to);
@@ -582,6 +588,18 @@ impl Text for ConfigReport {
     }
 }
 
+/// The folders of one source with their totals, then the source's own.
+fn folder_lines(out: &mut String, folders: &[FolderTotal], total: Count) {
+    for folder in folders {
+        let name = folder.path.as_ref().map(|path| format!("{path}/  ")).unwrap_or_default();
+        let here = if folder.direct_only { " directly here" } else { "" };
+        let count = files(folder.total.files);
+        line!(out, "{:>10}  {name}({count}{here})", size::format(folder.total.bytes));
+    }
+    line!(out, "  {}, {}", files(total.files), size::format(total.bytes));
+    line!(out);
+}
+
 impl Text for EvaluateReport {
     fn text(&self) -> String {
         let mut out = String::new();
@@ -594,14 +612,7 @@ impl Text for EvaluateReport {
             for file in &source.files {
                 line!(out, "{:>10}  {}{}", size::format(file.size), file.path, current_mark(file.store));
             }
-            for folder in source.folders.iter().flatten() {
-                let name = folder.path.as_ref().map(|path| format!("{path}/  ")).unwrap_or_default();
-                let here = if folder.direct_only { " directly here" } else { "" };
-                let count = files(folder.total.files);
-                line!(out, "{:>10}  {name}({count}{here})", size::format(folder.total.bytes));
-            }
-            line!(out, "  {}, {}", files(source.total.files), size::format(source.total.bytes));
-            line!(out);
+            folder_lines(&mut out, source.folders.as_deref().unwrap_or_default(), source.total);
         }
         line!(out, "{}, {} in total", files(self.total.files), size::format(self.total.bytes));
         out
@@ -633,7 +644,7 @@ impl Text for ScheduleInstallReport {
         format!(
             "Installed {}\n\
              {program} now backs up {often}; the output goes to {}\n{maintenance}\n\
-             Run it now:  launchctl kickstart gui/$(id -u)/{LABEL}\n\
+             Run it now: launchctl kickstart gui/$(id -u)/{LABEL}\n\
              If the log says that a source was skipped, give chronocopy Full Disk Access under\n\
              System Settings → Privacy & Security.\n",
             self.plist, self.log,
@@ -648,13 +659,13 @@ impl Scheduler {
             (format!(", with maintenance from {hour:02}:00"), format!(" --maintain {hour}"))
         });
         match (self.installed, self.loaded) {
-            (true, true) => format!("Scheduler  installed and loaded{with}  ({file})"),
+            (true, true) => format!("Scheduler installed and loaded{with} ({file})"),
             (true, false) => {
-                format!("Scheduler  installed but not loaded; run `chronocopy schedule install{flag}` to load it")
+                format!("Scheduler installed but not loaded; run `chronocopy schedule install{flag}` to load it")
             }
-            (false, false) => "Scheduler  not installed; run `chronocopy schedule install`".into(),
+            (false, false) => "Scheduler not installed; run `chronocopy schedule install`".into(),
             (false, true) => {
-                "Scheduler  loaded, but the agent file is missing; run `chronocopy schedule install` again".into()
+                "Scheduler loaded, but the agent file is missing; run `chronocopy schedule install` again".into()
             }
         }
     }

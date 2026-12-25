@@ -31,8 +31,16 @@ const BREAK_LOCK: &str = "Clear a lock left by a crashed run; look at `chronocop
 const BREAK_LOCKS: &str = "Clear locks left by crashed runs; look at `chronocopy ps` first";
 const MAX_AGE: &str = "Exit with code 5 if the newest snapshot is older than this, such as 26h or 2d. A backup that \
 finds nothing to change writes no snapshot, so use more than your longest stretch without changes";
-const EXCLUDE: &str = "Leave these out, as <source>/<glob>";
-const KEEP: &str = "Keep these, as <source>/<glob>";
+const EXCLUDE: &str = "Leave these out, as <source>/<glob> or a real path";
+const KEEP: &str = "Keep these, as <source>/<glob> or a real path";
+const RESTORE_EXAMPLES: &str = "\
+Say which state to restore with --date, --version or --deleted.
+
+Examples:
+  chronocopy restore --date latest --to ~/Restore 'docs/reports'
+  chronocopy restore --version '~1' --to ~/Restore ~/Documents/budget.xlsx
+
+zsh reads an unquoted ~1 as a folder of its own, so keep the quotes around '~1'.";
 
 /// Back up folders to a NAS share with dated snapshots, and restore any file as it was.
 #[derive(Debug, Parser)]
@@ -125,7 +133,7 @@ pub enum Command {
     },
     /// Remove matching files from every snapshot of this host
     Purge {
-        /// What to remove, as <source>/<glob>
+        /// What to remove, as <source>/<glob> or a real path
         #[arg(required = true)]
         patterns: Vec<String>,
         #[arg(long, value_name = "PATTERN", help = KEEP)]
@@ -147,6 +155,9 @@ pub enum Command {
     Ls {
         #[command(flatten)]
         state: StateArgs,
+        /// Add up the files by folder, N deep, instead of listing them; 0 shows only totals
+        #[arg(long, value_name = "N")]
+        level: Option<usize>,
         #[command(flatten)]
         files: FileArgs,
     },
@@ -158,7 +169,7 @@ pub enum Command {
         /// Only from this date on
         #[arg(long, value_name = "DATE", value_parser = str::parse::<DateSpec>)]
         since: Option<DateSpec>,
-        /// Files, as <source>/<glob>
+        /// Files, as <source>/<glob> or a real path
         #[arg(required = true)]
         patterns: Vec<String>,
         #[arg(long, value_name = "PATTERN", help = EXCLUDE)]
@@ -177,6 +188,7 @@ pub enum Command {
         files: FileArgs,
     },
     /// Copy files as they were into a folder; originals are never touched
+    #[command(after_help = RESTORE_EXAMPLES)]
     Restore {
         #[command(flatten)]
         state: StateArgs,
@@ -211,8 +223,12 @@ pub enum Command {
         /// Shell to write the script for
         shell: Shell,
     },
-    /// Print the whole reference, for AI agents
-    LlmGuide,
+    /// Print the reference for AI agents
+    LlmGuide {
+        /// Print the formats of the `--json` documents instead, which the reference leaves out
+        #[arg(long)]
+        json_formats: bool,
+    },
     /// Print help for a command
     Help {
         /// Print the help of every command
@@ -321,7 +337,7 @@ pub struct StateArgs {
     /// Snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
     #[arg(long, value_parser = str::parse::<DateSpec>, conflicts_with = "version")]
     pub date: Option<DateSpec>,
-    /// Version of each file instead of a snapshot: ~0 is the newest
+    /// Version of each file instead of a snapshot: ~0 is the newest; quote it, as in '~1'
     #[arg(long, value_name = "~N", value_parser = versions_back)]
     pub version: Option<usize>,
     /// The last version of kept deleted files instead
@@ -331,7 +347,7 @@ pub struct StateArgs {
 
 #[derive(Debug, Args)]
 pub struct FileArgs {
-    /// Files, as <source>/<glob>; a folder means everything below it
+    /// Files, as <source>/<glob> or a real path; a folder means everything below it
     pub patterns: Vec<String>,
     #[arg(long, value_name = "PATTERN", help = EXCLUDE)]
     pub exclude: Vec<String>,

@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use super::{Count, maintenance, report, session::Session};
 use crate::{
-    domain::{pattern::Selector, refs::StoredFile, types::FileKey},
+    domain::{manifest::Manifest, pattern::Selector, refs::StoredFile, types::FileKey},
     infra::{config::Source, scan::would_back_up},
 };
 
@@ -39,7 +39,7 @@ pub fn run(
     let Session { repo, config, .. } = session;
     let lock = (!options.dry_run).then(|| repo.lock_for_maintenance(&config.host, options.break_lock)).transpose()?;
 
-    let mut hosts = maintenance::load(repo)?;
+    let mut hosts = maintenance::load(repo, config.jobs)?;
     let mine = hosts.entry(config.host.clone()).or_default();
     let selector = &options.selector;
     let mut files = BTreeSet::new();
@@ -50,6 +50,7 @@ pub fn run(
             matched.insert(StoredFile::of(&config.host, entry));
         }
     }
+    let unmatched = selector.unmatched(mine.manifests().flat_map(Manifest::stored).map(|entry| &entry.key));
     let snapshots_touched =
         mine.snapshots.iter().filter(|manifest| manifest.stored().any(|entry| selector.selects(&entry.key))).count();
     let edited = mine.edit(|manifest| {
@@ -69,6 +70,7 @@ pub fn run(
         warnings: lock
             .iter()
             .flat_map(|lock| lock.recovered.iter().cloned())
+            .chain(unmatched)
             .chain(still_backed_up(session, &files))
             .collect(),
         files: files.into_iter().collect(),

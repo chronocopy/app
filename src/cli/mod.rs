@@ -41,7 +41,7 @@ use crate::{
         schedule::Hour,
     },
     infra::{
-        config::{Config, Location, default_path},
+        config::{Config, Location, default_path, expand},
         interrupt::Interrupt,
     },
 };
@@ -88,13 +88,7 @@ impl<'a> From<&'a Failure> for ErrorDocument<'a> {
 }
 
 fn show_error(error: &anyhow::Error, json: bool) -> ExitCode {
-    let failure = match error.downcast_ref::<Failure>() {
-        Some(failure) => {
-            let causes: String = error.chain().skip(1).map(|cause| format!(": {cause}")).collect();
-            Failure { message: format!("{}{causes}", failure.message), ..failure.clone() }
-        }
-        None => Failure::new(Code::Error, format!("{error:#}"), ""),
-    };
+    let failure = Failure::of(error);
     if json {
         print_json(&ErrorDocument::from(&failure));
     } else {
@@ -146,6 +140,14 @@ impl Context {
             self.progress = progress::on_stderr();
         }
         self
+    }
+
+    /// The files that `patterns` pick, which may be real paths inside the configured sources.
+    fn selector(&self, patterns: &[String], excludes: &[String]) -> Result<Selector> {
+        let sources: Vec<_> =
+            self.config.sources.iter().map(|source| (source.name.as_str(), source.path.to_string_lossy())).collect();
+        let sources: Vec<_> = sources.iter().map(|(name, path)| (*name, path.as_ref())).collect();
+        Selector::within(patterns, excludes, &sources, &expand("~")?.to_string_lossy())
     }
 
     /// Runs a command with the repository open, and always disconnects afterwards.
@@ -210,8 +212,8 @@ fn backup_options(args: &BackupArgs, dry_run: bool, break_lock: bool, now: DateT
 fn dispatch(cli: Cli) -> Result<Exit> {
     let Cli { config, no_mount, json, command, .. } = cli;
     match &command {
-        Command::LlmGuide => {
-            print(&docs::llms_full());
+        Command::LlmGuide { json_formats } => {
+            print(&if *json_formats { docs::json_md() } else { docs::llm_guide() });
             return Ok(Exit::Success);
         }
         Command::Completions { shell } => {
@@ -340,29 +342,29 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             emit(&context.with_session(|s| compress::run(s, options))?, json)
         }
         Command::Purge { patterns, exclude, dry_run, yes, break_lock } => {
-            let options = purge::Options { selector: Selector::new(&patterns, &exclude)?, dry_run, break_lock };
+            let options = purge::Options { selector: context.selector(&patterns, &exclude)?, dry_run, break_lock };
             let report = context.with_session(|s| purge::run(s, options, |preview| confirm::purge(preview, yes)))?;
             emit(&report, json)
         }
         Command::Snapshots { max_age } => emit(&context.with_session(|s| history::list(s, now, max_age))?, json),
-        Command::Ls { state, files } => {
-            let selector = Selector::new(&files.patterns, &files.exclude)?;
-            let options =
-                history::LsOptions { date: state.date, version: state.version, deleted: state.deleted, selector };
+        Command::Ls { state, level, files } => {
+            let selector = context.selector(&files.patterns, &files.exclude)?;
+            let (date, version, deleted) = (state.date, state.version, state.deleted);
+            let options = history::LsOptions { date, version, deleted, level, selector };
             emit(&context.with_session(|s| history::ls(s, &options))?, json)
         }
         Command::Versions { all, since, patterns, exclude } => {
-            let selector = Selector::new(&patterns, &exclude)?;
+            let selector = context.selector(&patterns, &exclude)?;
             let options = history::VersionsOptions { selector, all, since };
             emit(&context.with_session(|s| history::versions(s, &options))?, json)
         }
         Command::Changes { from, to, files } => {
-            let selector = Selector::new(&files.patterns, &files.exclude)?;
+            let selector = context.selector(&files.patterns, &files.exclude)?;
             let options = changes::Options { from, to, selector };
             emit(&context.with_session(|s| changes::run(s, &options))?, json)
         }
         Command::Restore { state, to, overwrite, dry_run, no_progress, files } => {
-            let selector = Selector::new(&files.patterns, &files.exclude)?;
+            let selector = context.selector(&files.patterns, &files.exclude)?;
             let (date, version, deleted) = (state.date, state.version, state.deleted);
             let options = restore::Options { date, version, deleted, to, selector, overwrite, dry_run };
             let context = context.showing_progress(!(no_progress || dry_run || json));
@@ -391,7 +393,7 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
         }
         Command::Config(ConfigCommand::Evaluate { level }) => emit(&config_evaluate::run(&context.config, level), json),
         Command::Ui => tui::run(context.config, context.no_mount, &context.interrupt)?,
-        Command::LlmGuide
+        Command::LlmGuide { .. }
         | Command::Completions { .. }
         | Command::Help { .. }
         | Command::Ps

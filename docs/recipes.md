@@ -2,7 +2,8 @@
 
 This page collects the tasks that people most often want to carry out with chronocopy. Files are
 selected with a `<source>/<glob>` pattern, and you should always put these patterns in quotes so that
-your shell does not expand them before chronocopy gets to see them.
+your shell does not expand them before chronocopy gets to see them. A real path inside a source, such as
+`~/Documents/budget.xlsx`, works too.
 
 ## Set up for the first time
 
@@ -159,6 +160,16 @@ without changes. The JSON has `freshness` and the `dedup` ratio.
 ```bash
 chronocopy snapshots --max-age 26h --json
 echo $?
+```
+
+## See what takes up space on the NAS
+
+`ls` adds up the files of a snapshot by folder with `--level`, and with `--deleted` the deleted files that
+are still kept.
+
+```bash
+chronocopy ls --level 1
+chronocopy ls --deleted --level 2
 ```
 
 ## Free space on the NAS

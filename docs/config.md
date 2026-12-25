@@ -9,7 +9,7 @@ chronocopy looks for its config file at `~/.config/chronocopy/config.toml` unles
 # and use the [smb] section below instead.
 repo = "/Volumes/backup/chronocopy"
 # host = "my-mac"   # set this: the machine's own host name can change with the network
-# jobs = 4        # files `backup` copies at once, 1 to 16
+# jobs = 4        # files copied, or snapshots read, at once, 1 to 16
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]   # applies to every source
 
@@ -83,7 +83,7 @@ compress_after_days = 7   # default for `compress`
       ]
     },
     "jobs": {
-      "description": "How many files are copied by `backup`, or deleted by `cleanup`, `compress` and `purge`, at the same\ntime, from 1 to 16 (default: 4).",
+      "description": "How many files are copied by `backup`, or deleted by `cleanup`, `compress` and `purge`, at the same\ntime, from 1 to 16 (default: 4). Commands that need every snapshot, except `check`, read as many at once.",
       "type": [
         "integer",
         "null"

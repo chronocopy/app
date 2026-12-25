@@ -65,7 +65,7 @@ fn back_up_change_and_restore() {
     assert_eq!(list["snapshots"][1]["new_bytes"], "second version".len() + "new".len());
     assert!(env.run(&["ls", "--deleted"]).exits(0).out.contains("docs/old.txt"));
     let status = env.run(&["status"]).exits(0).out;
-    assert!(status.contains("deleted files (kept)") && status.contains("\nScheduler  "), "{status}");
+    assert!(status.contains("deleted files (kept)") && status.contains("\nScheduler "), "{status}");
     env.run(&["check"]).exits(0);
 }
 
@@ -678,7 +678,7 @@ fn schedule_status_reports_the_agent_file() {
     assert_eq!(report["schema"], "chronocopy.schedule-status/1");
     assert_eq!(report["installed"], false);
     assert!(report["plist"].as_str().unwrap().ends_with(plist), "{report}");
-    assert!(env.run(&["schedule", "status"]).exits(0).out.contains("Scheduler  "));
+    assert!(env.run(&["schedule", "status"]).exits(0).out.contains("Scheduler "));
     assert_eq!(env.run(&["--json", "status"]).exits(0).json()["scheduler"]["installed"], false);
 
     env.write(plist, "<plist/>");
@@ -891,4 +891,34 @@ fn plain_folders_are_backed_up_under_their_lowercase_name() {
     env.run(&["restore", "--date", "~0", "--to", &env.to("back"), "pics/**"]).exits(0);
     assert_eq!(env.read("back/pics/cat.jpg"), "meow");
     assert!(!env.exists("back/pics/.DS_Store"), "the global exclude applies");
+}
+
+#[test]
+fn files_are_found_by_real_path_and_in_either_accent_spelling() {
+    let env = Env::new();
+    // Decomposed, as some programs on a Mac name their files.
+    env.write("docs/Ko\u{308}nyv/a.txt", "1234");
+    env.write("dev/app/main.rs", "fn main() {}");
+    env.run(&["backup"]).exits(0);
+
+    for pattern in [env.to("docs/K\u{f6}nyv/a.txt"), "docs/K\u{f6}nyv".into()] {
+        let found = env.run_json(&["ls", &pattern]).exits(0).json();
+        assert_eq!(found["files"].as_array().unwrap().len(), 1, "{pattern}");
+    }
+    let real = env.to("dev/app/main.rs");
+    env.run(&["restore", "--date", "latest", "--to", &env.to("out"), &real]).exits(0);
+    assert_eq!(env.read("out/dev/app/main.rs"), "fn main() {}");
+
+    let partly = env.run_json(&["restore", "--date", "latest", "--to", &env.to("partly"), &real, "dev/nothing"]);
+    assert_eq!(partly.exits(2).json()["warnings"][0], "no file matches dev/nothing");
+    assert!(env.exists("partly/dev/app/main.rs"));
+    env.run(&["versions", "docs/nothing"]).exits(2);
+
+    let folders = env.run_json(&["ls", "--level", "1"]).exits(0).json();
+    assert!(folders["files"].as_array().unwrap().is_empty());
+    let docs = &folders["sources"][1];
+    assert_eq!((docs["name"].as_str(), docs["total"]["bytes"].as_u64()), (Some("docs"), Some(4)));
+    assert_eq!(docs["folders"][0]["path"], "Ko\u{308}nyv");
+    let text = env.run(&["ls", "--level", "1"]).exits(0).out;
+    assert!(text.contains("2 files, 16 B in total"), "{text}");
 }

@@ -104,6 +104,11 @@ impl Manifest {
     }
 }
 
+/// The keys of the files of every manifest, to tell which patterns match none of them.
+pub fn keys(manifests: &[Manifest]) -> impl Iterator<Item = &FileKey> {
+    manifests.iter().flat_map(|manifest| &manifest.files).map(|entry| &entry.key)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

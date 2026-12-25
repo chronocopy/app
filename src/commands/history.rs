@@ -1,20 +1,23 @@
 //! `snapshots`, `ls` and `versions`: reading what the snapshots hold.
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use anyhow::Result;
 use chrono::{DateTime, FixedOffset, Local, Utc};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{FileInfo, Freshness, Report, local_time, report, session::Session};
+use super::{Count, FileInfo, FolderTotal, Freshness, Report, by_folder, local_time, report, session::Session};
 use crate::domain::{
     dates::DateSpec,
     history::{Event, History, Version, histories},
-    manifest::Manifest,
+    manifest::{self, FileEntry, Manifest},
     pattern::Selector,
     refs::{Dedup, LiveSet},
-    types::{FileKey, SnapshotId},
+    types::{FileKey, SnapshotId, SourceName},
 };
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -82,7 +85,7 @@ pub fn snapshot_infos(manifests: &[Manifest]) -> Vec<SnapshotInfo> {
 }
 
 pub fn list(session: &Session, now: DateTime<Utc>, max_age: Option<Duration>) -> Result<ListReport> {
-    let manifests = session.repo.manifests(&session.config.host)?;
+    let manifests = session.repo.manifests(&session.config.host, session.config.jobs)?;
     let snapshots = snapshot_infos(&manifests);
     let freshness = Freshness::of(manifests.last().map(|m| m.id.time()), now, max_age);
     Ok(ListReport {
@@ -96,27 +99,27 @@ pub fn list(session: &Session, now: DateTime<Utc>, max_age: Option<Duration>) ->
 }
 
 /// Picks `~back` of each file. Returns the picks and what has to be said about the rest.
-pub fn pick_versions(manifests: &[Manifest], selector: &Selector, back: usize) -> Picks {
+pub fn pick_versions<'a>(manifests: &'a [Manifest], selector: &Selector, back: usize) -> Picks<'a> {
     let mut picks = Picks::default();
     for (key, history) in histories(manifests, selector) {
         match history.versions().into_iter().nth(back) {
-            None => picks.too_few.push(key),
+            None => picks.too_few.push(key.clone()),
             Some(version) if version.restorable => picks.found.push(version),
-            Some(_) => picks.current_only.push(key),
+            Some(_) => picks.current_only.push(key.clone()),
         }
     }
     picks
 }
 
 #[derive(Debug, Default)]
-pub struct Picks {
-    pub found: Vec<Version>,
+pub struct Picks<'a> {
+    pub found: Vec<Version<'a>>,
     pub too_few: Vec<FileKey>,
     /// Large files, whose older content was overwritten.
     pub current_only: Vec<FileKey>,
 }
 
-impl Picks {
+impl Picks<'_> {
     pub fn warnings(&self, back: usize) -> Vec<String> {
         let name = |keys: &[FileKey]| keys.iter().map(FileKey::to_string).collect::<Vec<_>>().join(", ");
         let too_few = (!self.too_few.is_empty())
@@ -136,6 +139,8 @@ pub struct LsOptions {
     pub date: Option<DateSpec>,
     pub version: Option<usize>,
     pub deleted: bool,
+    /// Add the files up by folder, this many deep, instead of listing them.
+    pub level: Option<usize>,
     pub selector: Selector,
 }
 
@@ -151,8 +156,35 @@ pub struct LsFile {
 pub struct LsReport {
     /// Absent with `--version`, where each file has its own.
     pub snapshot: Option<SnapshotId>,
+    /// Empty with `--level`.
     pub files: Vec<LsFile>,
+    /// Only with `--level`: the files added up by source and folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Vec<LsSource>>,
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LsSource {
+    pub name: SourceName,
+    /// In path order, the source itself last. Empty at level 0.
+    pub folders: Vec<FolderTotal>,
+    pub total: Count,
+}
+
+fn by_source<'a>(entries: impl IntoIterator<Item = &'a FileEntry>, level: usize) -> Vec<LsSource> {
+    let mut sources = BTreeMap::<&SourceName, Vec<_>>::new();
+    for entry in entries {
+        sources.entry(&entry.key.source).or_default().push((&entry.key.path, entry.size));
+    }
+    sources
+        .into_iter()
+        .map(|(name, files)| LsSource {
+            name: name.clone(),
+            total: files.iter().map(|(_, size)| *size).collect(),
+            folders: by_folder(files, level),
+        })
+        .collect()
 }
 
 /// The snapshot a date means, or the newest one.
@@ -162,28 +194,47 @@ pub fn resolve(session: &Session, date: Option<&DateSpec>) -> Result<Manifest> {
     session.repo.load(&session.config.host, id)
 }
 
+/// A file picked from a snapshot, with when it was deleted if it is one of the deleted ones.
+pub type Picked<'a> = (&'a FileEntry, Option<DateTime<Utc>>);
+
+/// The files of a snapshot, or with `deleted` its kept deleted ones, that the patterns pick, and a warning
+/// for each pattern that picks none.
+pub fn select<'a>(manifest: &'a Manifest, selector: &Selector, deleted: bool) -> (Vec<Picked<'a>>, Vec<String>) {
+    let all = || {
+        let live = (!deleted).then_some(&manifest.files).into_iter().flatten().map(|entry| (entry, None));
+        let kept = deleted.then_some(&manifest.deleted).into_iter().flatten();
+        live.chain(kept.map(|tombstone| (&tombstone.file, Some(tombstone.deleted_at))))
+    };
+    let warnings = selector.unmatched(all().map(|(entry, _)| &entry.key));
+    (all().filter(|(entry, _)| selector.selects(&entry.key)).collect(), warnings)
+}
+
+fn ls_report(
+    snapshot: Option<SnapshotId>,
+    picked: Vec<Picked>,
+    level: Option<usize>,
+    warnings: Vec<String>,
+) -> LsReport {
+    let listed = |(entry, deleted_at): Picked| LsFile { file: entry.into(), deleted_at: deleted_at.map(local_time) };
+    let (files, sources) = match level {
+        Some(level) => (Vec::new(), Some(by_source(picked.into_iter().map(|(entry, _)| entry), level))),
+        None => (picked.into_iter().map(listed).collect(), None),
+    };
+    LsReport { snapshot, files, sources, warnings }
+}
+
 pub fn ls(session: &Session, options: &LsOptions) -> Result<LsReport> {
-    let listed = |file: FileInfo| LsFile { file, deleted_at: None };
+    let selector = &options.selector;
     if let Some(back) = options.version {
-        let manifests = session.repo.manifests(&session.config.host)?;
-        let picks = pick_versions(&manifests, &options.selector, back);
-        let warnings = picks.warnings(back);
-        let files = picks.found.iter().map(|version| listed((&version.entry).into())).collect();
-        return Ok(LsReport { snapshot: None, files, warnings });
+        let manifests = session.repo.manifests(&session.config.host, session.config.jobs)?;
+        let picks = pick_versions(&manifests, selector, back);
+        let warnings = selector.unmatched(manifest::keys(&manifests)).into_iter().chain(picks.warnings(back)).collect();
+        let picked = picks.found.iter().map(|version| (version.entry, None)).collect();
+        return Ok(ls_report(None, picked, options.level, warnings));
     }
     let manifest = resolve(session, options.date.as_ref())?;
-    let selector = &options.selector;
-    let files = if options.deleted {
-        manifest
-            .deleted
-            .iter()
-            .filter(|t| selector.selects(&t.file.key))
-            .map(|t| LsFile { file: (&t.file).into(), deleted_at: Some(local_time(t.deleted_at)) })
-            .collect()
-    } else {
-        manifest.files.iter().filter(|e| selector.selects(&e.key)).map(|e| listed(e.into())).collect()
-    };
-    Ok(LsReport { snapshot: Some(manifest.id), files, warnings: vec![] })
+    let (picked, warnings) = select(&manifest, selector, options.deleted);
+    Ok(ls_report(Some(manifest.id), picked, options.level, warnings))
 }
 
 #[derive(Debug, Default)]
@@ -229,26 +280,26 @@ fn rows(history: History) -> Vec<VersionRow> {
         .rows
         .into_iter()
         .map(|row| {
-            if let Some(entry) = &row.entry
+            if let Some(entry) = row.entry
                 && versions.get(number).is_none_or(|v| v.entry.hash != entry.hash)
             {
                 number = number.saturating_sub(1);
             }
-            let version = row.entry.as_ref().and_then(|_| versions.get(number));
+            let version = row.entry.and_then(|_| versions.get(number));
             VersionRow {
                 ver: version.map(|_| number),
                 snapshot: row.snapshot,
                 time: local_time(row.snapshot.time()),
                 change: row.event,
                 restorable: version.is_some_and(|v| v.restorable),
-                file: row.entry.as_ref().map(FileInfo::from),
+                file: row.entry.map(FileInfo::from),
             }
         })
         .collect()
 }
 
 pub fn versions(session: &Session, options: &VersionsOptions) -> Result<VersionsReport> {
-    let manifests = session.repo.manifests(&session.config.host)?;
+    let manifests = session.repo.manifests(&session.config.host, session.config.jobs)?;
     versions_of(&manifests, options)
 }
 
@@ -264,11 +315,12 @@ pub fn versions_of(manifests: &[Manifest], options: &VersionsOptions) -> Result<
                 (options.all || row.change != Event::Unchanged)
                     && since.is_none_or(|since| row.snapshot.time() >= since)
             });
-            FileVersions { key, rows }
+            FileVersions { key: key.clone(), rows }
         })
         .filter(|file| !file.rows.is_empty())
         .collect();
-    Ok(VersionsReport { files, warnings: vec![] })
+    let warnings = options.selector.unmatched(manifest::keys(manifests));
+    Ok(VersionsReport { files, warnings })
 }
 
 report!(LsReport => "chronocopy.ls/1", VersionsReport => "chronocopy.versions/1");
@@ -278,10 +330,7 @@ mod tests {
     use chrono::Utc;
 
     use super::*;
-    use crate::domain::{
-        manifest::FileEntry,
-        types::{HostName, RelPath, SourceName, Store},
-    };
+    use crate::domain::types::{HostName, RelPath, SourceName, Store};
 
     #[test]
     fn rows_carry_the_number_that_restore_takes() {

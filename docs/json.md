@@ -1015,6 +1015,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
   "type": "object",
   "properties": {
     "files": {
+      "description": "Empty with `--level`.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/LsFile"
@@ -1031,6 +1032,16 @@ The `diff` command prints the same document as `backup` does, but with the schem
         }
       ]
     },
+    "sources": {
+      "description": "Only with `--level`: the files added up by source and folder.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/LsSource"
+      }
+    },
     "warnings": {
       "type": "array",
       "items": {
@@ -1043,6 +1054,61 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "warnings"
   ],
   "$defs": {
+    "Count": {
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files",
+        "bytes"
+      ]
+    },
+    "FolderTotal": {
+      "description": "A folder and the files counted in it, in place of those files.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "direct_only": {
+          "description": "Only the files directly in the folder are counted: it is above the level, so its subfolders have\nentries of their own.",
+          "type": "boolean"
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "path": {
+          "description": "Below the source; `null` is the source itself.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RelPath"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "direct_only",
+        "files",
+        "bytes"
+      ]
+    },
     "LsFile": {
       "description": "A backed-up file as reports show it.",
       "type": "object",
@@ -1091,6 +1157,29 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "modified",
         "hash",
         "store"
+      ]
+    },
+    "LsSource": {
+      "type": "object",
+      "properties": {
+        "folders": {
+          "description": "In path order, the source itself last. Empty at level 0.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FolderTotal"
+          }
+        },
+        "name": {
+          "$ref": "#/$defs/SourceName"
+        },
+        "total": {
+          "$ref": "#/$defs/Count"
+        }
+      },
+      "required": [
+        "name",
+        "folders",
+        "total"
       ]
     },
     "RelPath": {
@@ -2094,42 +2183,6 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "bytes"
       ]
     },
-    "EvaluatedFolder": {
-      "description": "A folder and the files counted in it, in place of those files.",
-      "type": "object",
-      "properties": {
-        "bytes": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "direct_only": {
-          "description": "Only the files directly in the folder are counted: it is above the level, so its subfolders have\nentries of their own.",
-          "type": "boolean"
-        },
-        "files": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "path": {
-          "description": "Below the source; `null` is the source itself.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RelPath"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "direct_only",
-        "files",
-        "bytes"
-      ]
-    },
     "EvaluatedSource": {
       "type": "object",
       "properties": {
@@ -2147,7 +2200,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
             "null"
           ],
           "items": {
-            "$ref": "#/$defs/EvaluatedFolder"
+            "$ref": "#/$defs/FolderTotal"
           }
         },
         "name": {
@@ -2193,6 +2246,42 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "path",
         "size",
         "store"
+      ]
+    },
+    "FolderTotal": {
+      "description": "A folder and the files counted in it, in place of those files.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "direct_only": {
+          "description": "Only the files directly in the folder are counted: it is above the level, so its subfolders have\nentries of their own.",
+          "type": "boolean"
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "path": {
+          "description": "Below the source; `null` is the source itself.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RelPath"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "direct_only",
+        "files",
+        "bytes"
       ]
     },
     "RelPath": {

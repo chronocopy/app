@@ -7,10 +7,8 @@ use std::{
     collections::{BTreeSet, HashMap},
     fs::{self, File},
     io::{self, ErrorKind, Write},
-    panic,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
-    thread,
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -28,7 +26,7 @@ use crate::{
     },
     infra::{
         files::{Copied, CopyError, Temporary, copy_atomic, mtime_nanos, same_time, system_time},
-        sys,
+        parallel, sys,
     },
 };
 
@@ -269,23 +267,9 @@ impl Repo {
     /// Deletes stored files, `jobs` at a time, and then the folders that this emptied, trying each folder once
     /// however many files left it. The first file that cannot be deleted ends the run.
     pub fn remove_all(&self, files: &[&StoredFile], jobs: Jobs) -> Result<()> {
-        let (next, failed) = (AtomicUsize::new(0), AtomicBool::new(false));
-        let work = || -> Result<()> {
-            while !failed.load(Ordering::SeqCst)
-                && let Some(file) = files.get(next.fetch_add(1, Ordering::SeqCst))
-            {
-                let path = self.path_of(file);
-                ignore_missing(fs::remove_file(&path))
-                    .with_context(|| format!("cannot delete {}", path.display()))
-                    .inspect_err(|_| failed.store(true, Ordering::SeqCst))?;
-            }
-            Ok(())
-        };
-        thread::scope(|scope| {
-            let workers: Vec<_> = (0..files.len().min(jobs.get() as usize)).map(|_| scope.spawn(work)).collect();
-            workers
-                .into_iter()
-                .try_for_each(|worker| worker.join().unwrap_or_else(|payload| panic::resume_unwind(payload)))
+        parallel::run(jobs, files.len(), |index| {
+            let path = self.path_of(files[index]);
+            ignore_missing(fs::remove_file(&path)).with_context(|| format!("cannot delete {}", path.display()))
         })?;
 
         let mut emptied = BTreeSet::new();
@@ -373,9 +357,10 @@ impl Repo {
         self.read_manifest(&self.snapshot_path(host, id), host)
     }
 
-    /// All snapshots of a host, oldest first.
-    pub fn manifests(&self, host: &HostName) -> Result<Vec<Manifest>> {
-        self.snapshot_ids(host)?.into_iter().map(|id| self.load(host, id)).collect()
+    /// All snapshots of a host, oldest first, read `jobs` at a time: each takes a few round trips.
+    pub fn manifests(&self, host: &HostName, jobs: Jobs) -> Result<Vec<Manifest>> {
+        let ids = self.snapshot_ids(host)?;
+        parallel::run(jobs, ids.len(), |index| self.load(host, ids[index]))
     }
 
     /// The last known state of a host: its inventory, or the newest snapshot if that is newer
@@ -559,6 +544,28 @@ mod tests {
             fs::write(&path, flipped).unwrap();
             assert!(repo.load(&host, id).is_err(), "bit flipped at {at}");
         }
+    }
+
+    #[test]
+    fn manifests_read_at_once_come_back_oldest_first_and_a_damaged_one_fails() {
+        let (_folder, repo) = repository();
+        let host = HostName::parse("h").unwrap();
+        let mut id = SnapshotId::at(Utc::now());
+        let ids: Vec<_> = (0..40)
+            .map(|_| {
+                id = id.next();
+                repo.save_snapshot(&Manifest::new(host.clone(), id, vec![], vec![], vec![])).unwrap();
+                id
+            })
+            .collect();
+        let jobs = Jobs::new(8).unwrap();
+        let read: Vec<_> = repo.manifests(&host, jobs).unwrap().into_iter().map(|manifest| manifest.id).collect();
+        assert_eq!(read, ids);
+
+        fs::write(repo.snapshot_path(&host, ids[7]), "damaged").unwrap();
+        fs::write(repo.snapshot_path(&host, ids[20]), "damaged").unwrap();
+        let error = format!("{:#}", repo.manifests(&host, jobs).unwrap_err());
+        assert!(error.contains(&ids[7].to_string()), "{error}");
     }
 
     #[test]

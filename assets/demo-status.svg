@@ -66,7 +66,7 @@ text{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',mon
 <text x="22" y="314" class="o a" textLength="382.2" xml:space="preserve" style="animation-name:r12">  dev   ~/Development    41,882    12.4 GB   none</text>
 <text x="22" y="334" class="o a" textLength="468" xml:space="preserve" style="animation-name:r13">  docs  ~/Documents       8,216    31.7 GB   2 files, 1.1 MB</text>
 <text x="22" y="354" class="o a" textLength="327.59999999999997" xml:space="preserve" style="animation-name:r14">  total                  50,098    44.1 GB</text>
-<text x="22" y="394" class="o a" textLength="358.8" xml:space="preserve" style="animation-name:r16">NAS  /Volumes/backup/chronocopy  (host my-mac)</text>
+<text x="22" y="394" class="o a" textLength="343.2" xml:space="preserve" style="animation-name:r16">NAS /Volumes/backup/chronocopy (host my-mac)</text>
 <text x="22" y="414" class="o a" textLength="522.6" xml:space="preserve" style="animation-name:r17">  latest snapshot                2026-12-21 10:14 (3h ago)  44.1 GB</text>
 <text x="22" y="434" class="o a" textLength="514.8" xml:space="preserve" style="animation-name:r18">  older versions (history)                                  9.3 GB</text>
 <text x="22" y="454" class="o a" textLength="514.8" xml:space="preserve" style="animation-name:r19">  deleted files (kept)                                      1.2 GB</text>
@@ -75,7 +75,7 @@ text{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',mon
 <text x="22" y="514" class="o a" textLength="514.8" xml:space="preserve" style="animation-name:r22">  NAS free space                                            1.8 TB</text>
 <text x="22" y="534" class="o a" textLength="405.59999999999997" xml:space="preserve" style="animation-name:r23">  oldest snapshot                2026-12-17 (4 days)</text>
 <text x="22" y="554" class="o a" textLength="499.2" xml:space="preserve" style="animation-name:r24">  dedup ratio                                               4.0x</text>
-<text x="22" y="594" class="o a" textLength="663" xml:space="preserve" style="animation-name:r26">Scheduler  installed and loaded  (~/Library/LaunchAgents/com.chronocopy.backup.plist)</text>
+<text x="22" y="594" class="o a" textLength="647.4" xml:space="preserve" style="animation-name:r26">Scheduler installed and loaded (~/Library/LaunchAgents/com.chronocopy.backup.plist)</text>
 <g class="a" style="animation-name:r27"><text x="22" y="614" class="p" xml:space="preserve">$ </text>
 <rect class="blink" x="37.6" y="603" width="7.8" height="16" fill="#F0A43A"/></g>
 </svg>

@@ -54,11 +54,11 @@ impl Edited {
 }
 
 /// Fails on the first unreadable manifest: deleting without knowing every reference loses data.
-pub fn load(repo: &Repo) -> Result<BTreeMap<HostName, HostState>> {
+pub fn load(repo: &Repo, jobs: Jobs) -> Result<BTreeMap<HostName, HostState>> {
     repo.hosts()?
         .into_iter()
         .map(|host| {
-            let state = HostState { snapshots: repo.manifests(&host)?, inventory: repo.inventory_file(&host)? };
+            let state = HostState { snapshots: repo.manifests(&host, jobs)?, inventory: repo.inventory_file(&host)? };
             Ok((host, state))
         })
         .collect()

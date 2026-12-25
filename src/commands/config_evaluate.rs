@@ -1,33 +1,18 @@
 //! `config evaluate`: every file the config selects, found by the scan that `backup` and `diff` start from.
 
-use std::{collections::BTreeMap, path::Path};
+use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{Count, backup::FileChange, report};
+use super::{Count, FolderTotal, backup::FileChange, by_folder, report};
 use crate::{
-    domain::{
-        pattern::parents,
-        types::{RelPath, SourceName},
-    },
+    domain::types::SourceName,
     infra::{
         config::{Config, Location},
         scan,
     },
 };
-
-/// A folder and the files counted in it, in place of those files.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct EvaluatedFolder {
-    /// Below the source; `null` is the source itself.
-    pub path: Option<RelPath>,
-    /// Only the files directly in the folder are counted: it is above the level, so its subfolders have
-    /// entries of their own.
-    pub direct_only: bool,
-    #[serde(flatten)]
-    pub total: Count,
-}
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct EvaluatedSource {
@@ -37,7 +22,7 @@ pub struct EvaluatedSource {
     pub files: Vec<FileChange>,
     /// Only with `--level`: in path order, the source itself last. Empty at level 0.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub folders: Option<Vec<EvaluatedFolder>>,
+    pub folders: Option<Vec<FolderTotal>>,
     pub total: Count,
     /// Why the source could not be scanned.
     pub skipped: Option<String>,
@@ -76,7 +61,7 @@ pub fn run(config: &Config, level: Option<usize>) -> EvaluateReport {
                 .collect();
             let total = files.iter().map(|file| file.size).collect();
             let (files, folders) = match level {
-                Some(level) => (Vec::new(), Some(collapse(&files, level))),
+                Some(level) => (Vec::new(), Some(by_folder(files.iter().map(|file| (&file.path, file.size)), level))),
                 None => (files, None),
             };
             EvaluatedSource {
@@ -90,22 +75,6 @@ pub fn run(config: &Config, level: Option<usize>) -> EvaluateReport {
         })
         .collect();
     EvaluateReport { total: scan.files.values().map(|file| file.size).collect(), sources, warnings: scan.warnings }
-}
-
-/// Every file is counted once, so the entries add up to the source total.
-fn collapse(files: &[FileChange], level: usize) -> Vec<EvaluatedFolder> {
-    if level == 0 {
-        return Vec::new();
-    }
-    let mut counts = BTreeMap::<(Option<RelPath>, bool), Count>::new();
-    for file in files {
-        let direct_only = parents(file.path.as_str()).count() < level;
-        counts.entry((file.path.folder(level), direct_only)).or_default().add(file.size);
-    }
-    let mut folders: Vec<_> =
-        counts.into_iter().map(|((path, direct_only), total)| EvaluatedFolder { path, direct_only, total }).collect();
-    folders.sort_by_key(|folder| folder.path.is_none());
-    folders
 }
 
 #[cfg(test)]

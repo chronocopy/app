@@ -6,6 +6,32 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-25
+
+### Added
+
+- `ls`, `versions`, `changes`, `restore` and `purge` also take real paths, such as `~/.zshrc`, for files
+  inside a source.
+- `ls --level N` adds up the files by folder instead of listing them, also with `--deleted`.
+- `llm-guide --json-formats` prints the formats of the `--json` documents.
+
+### Changed
+
+- `status`, `schedule status` and `schedule install` have single spaces where the scheduler and NAS lines and
+  "Run it now:" had double ones.
+- `llm-guide` leaves those formats out, which makes it less than half as long, and puts the recipes first.
+- Commands that need every snapshot, such as `snapshots`, `versions`, `status` and `ui`, read `jobs` of
+  them at once, so they wait less for the NAS. `check` still reads one at a time.
+- A pattern that matches no file is reported as a warning, also when other patterns match, so the command
+  exits with 2.
+- The help of `restore` says how to choose the state, with examples.
+
+### Fixed
+
+- Accented names now match however they are spelled in Unicode, in patterns, in `include`, `exclude` and
+  `gitignore_keep`, and in `.gitignore` files. An `exclude` with an accented name could fail to leave its
+  folder out. Such a folder now counts as no longer backed up from the next backup on.
+
 ## [1.3.0] - 2026-12-25
 
 ### Changed

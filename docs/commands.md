@@ -28,7 +28,7 @@ Commands:
   schedule     Run `backup` on a schedule with launchd
   config       Work with the config file
   completions  Print the script that makes Tab complete commands and flags in a shell
-  llm-guide    Print the whole reference, for AI agents
+  llm-guide    Print the reference for AI agents
   help         Print help for a command
 
 Options:
@@ -246,14 +246,14 @@ Usage: chronocopy purge [OPTIONS] <PATTERNS>...
 
 Arguments:
   <PATTERNS>...
-          What to remove, as <source>/<glob>
+          What to remove, as <source>/<glob> or a real path
 
 Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
       --exclude <PATTERN>
-          Keep these, as <source>/<glob>
+          Keep these, as <source>/<glob> or a real path
 
       --dry-run
           Show what would happen and change nothing
@@ -307,7 +307,7 @@ Usage: chronocopy ls [OPTIONS] [PATTERNS]...
 
 Arguments:
   [PATTERNS]...
-          Files, as <source>/<glob>; a folder means everything below it
+          Files, as <source>/<glob> or a real path; a folder means everything below it
 
 Options:
       --config <FILE>
@@ -320,7 +320,7 @@ Options:
           Use an existing mount of the SMB share instead of connecting
 
       --version <~N>
-          Version of each file instead of a snapshot: ~0 is the newest
+          Version of each file instead of a snapshot: ~0 is the newest; quote it, as in '~1'
 
       --deleted
           The last version of kept deleted files instead
@@ -328,8 +328,11 @@ Options:
       --json
           Print the result as one JSON document on stdout
 
+      --level <N>
+          Add up the files by folder, N deep, instead of listing them; 0 shows only totals
+
       --exclude <PATTERN>
-          Leave these out, as <source>/<glob>
+          Leave these out, as <source>/<glob> or a real path
 
   -h, --help
           Print help
@@ -344,7 +347,7 @@ Usage: chronocopy versions [OPTIONS] <PATTERNS>...
 
 Arguments:
   <PATTERNS>...
-          Files, as <source>/<glob>
+          Files, as <source>/<glob> or a real path
 
 Options:
       --all
@@ -360,7 +363,7 @@ Options:
           Only from this date on
 
       --exclude <PATTERN>
-          Leave these out, as <source>/<glob>
+          Leave these out, as <source>/<glob> or a real path
 
       --json
           Print the result as one JSON document on stdout
@@ -378,7 +381,7 @@ Usage: chronocopy changes [OPTIONS] [PATTERNS]...
 
 Arguments:
   [PATTERNS]...
-          Files, as <source>/<glob>; a folder means everything below it
+          Files, as <source>/<glob> or a real path; a folder means everything below it
 
 Options:
       --config <FILE>
@@ -394,7 +397,7 @@ Options:
           Newer snapshot, in the same forms [default: latest]
 
       --exclude <PATTERN>
-          Leave these out, as <source>/<glob>
+          Leave these out, as <source>/<glob> or a real path
 
       --json
           Print the result as one JSON document on stdout
@@ -412,7 +415,7 @@ Usage: chronocopy restore [OPTIONS] --to <DIR> [PATTERNS]...
 
 Arguments:
   [PATTERNS]...
-          Files, as <source>/<glob>; a folder means everything below it
+          Files, as <source>/<glob> or a real path; a folder means everything below it
 
 Options:
       --config <FILE>
@@ -425,7 +428,7 @@ Options:
           Use an existing mount of the SMB share instead of connecting
 
       --version <~N>
-          Version of each file instead of a snapshot: ~0 is the newest
+          Version of each file instead of a snapshot: ~0 is the newest; quote it, as in '~1'
 
       --deleted
           The last version of kept deleted files instead
@@ -446,10 +449,18 @@ Options:
           Do not show the percentage and each file on stderr while it runs
 
       --exclude <PATTERN>
-          Leave these out, as <source>/<glob>
+          Leave these out, as <source>/<glob> or a real path
 
   -h, --help
           Print help
+
+Say which state to restore with --date, --version or --deleted.
+
+Examples:
+  chronocopy restore --date latest --to ~/Restore 'docs/reports'
+  chronocopy restore --version '~1' --to ~/Restore ~/Documents/budget.xlsx
+
+zsh reads an unquoted ~1 as a folder of its own, so keep the quotes around '~1'.
 ```
 
 ## `chronocopy ps`
@@ -905,13 +916,16 @@ Options:
 ## `chronocopy llm-guide`
 
 ```text
-Print the whole reference, for AI agents
+Print the reference for AI agents
 
 Usage: chronocopy llm-guide [OPTIONS]
 
 Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
+
+      --json-formats
+          Print the formats of the `--json` documents instead, which the reference leaves out
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting

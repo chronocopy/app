@@ -121,7 +121,7 @@ A typical configuration looks like this:
 ```toml
 repo = "/Volumes/backup/chronocopy"   # or use [smb], see below
 host = "my-mac"
-jobs = 4   # files copied or deleted at once
+jobs = 4   # files copied or deleted, or snapshots read, at once
 
 exclude = ["**/.DS_Store", "**/.Trash/**"]
 
@@ -147,7 +147,8 @@ compress_after_days = 7
 - **`jobs`** is how many files `backup` copies at the same time, from 1 to 16. It is 4 when you leave
   it out. Every file has to wait for the NAS to answer several times, so copying a few at once makes
   a backup with many small files much faster. `cleanup`, `compress` and `purge` delete that many at
-  once. Like `host`, it has to stand above the first section in square brackets.
+  once, and commands that need every snapshot, such as `snapshots` and `versions`, read that many at
+  once; `check` still reads one at a time. Like `host`, it has to stand above the first section in square brackets.
 - **`[[source]]`** describes one folder that you want to back up, and you can add as many of these
   blocks as you like, as long as each one has its own unique `name`.
 
@@ -386,6 +387,13 @@ You choose the files you want with a `<source>/<pattern>` expression. Naming a f
 everything inside it, and leaving the pattern out altogether gives you everything there is. Remember to
 put patterns in quotes, so that your shell does not try to expand them itself.
 
+For a file or folder inside a source you can also give its real path, such as `~/Documents/budget.xlsx`.
+This works for `ls`, `versions`, `changes`, `restore` and `purge`, and for their `--exclude`. A pattern
+that matches nothing is reported, even when another one matches.
+
+To see where the space on the NAS goes, add up the files by folder with `chronocopy ls --level 1`, or
+`chronocopy ls --deleted --level 1` for the deleted files that are still kept.
+
 | What you want to do | Command |
 | --- | --- |
 | See which snapshots you have | `chronocopy snapshots` |
@@ -574,9 +582,9 @@ finds nothing to change writes no snapshot, so choose a period longer than your 
 It also shows how much the snapshots share: the dedup ratio is what all snapshots add up to, divided by what is
 actually stored.
 
-AI agents can get the complete reference by running `chronocopy llm-guide`. The same text is also
-available in the [llms-full.txt](llms-full.txt) file, and there is a shorter index in
-[llms.txt](llms.txt).
+AI agents can get the reference by running `chronocopy llm-guide`, and the formats of the `--json`
+documents with `chronocopy llm-guide --json-formats`. Both together are in the
+[llms-full.txt](llms-full.txt) file, and there is a shorter index in [llms.txt](llms.txt).
 
 ## When something goes wrong
 
