@@ -225,7 +225,7 @@ impl Text for StatusReport {
         line!(out);
 
         let nas = &self.nas;
-        line!(out, "NAS  {}  (host {})", nas.repository, nas.host);
+        line!(out, "NAS {} (host {})", nas.repository, nas.host);
         let row = |out: &mut String, label: &str, value: String| line!(out, "  {label:<30} {value}");
         let latest = nas.latest_snapshot.map_or_else(|| "none".into(), |t| minute(&t));
         let latest = format!("{latest} ({} ago)", age(&self.freshness));
@@ -644,7 +644,7 @@ impl Text for ScheduleInstallReport {
         format!(
             "Installed {}\n\
              {program} now backs up {often}; the output goes to {}\n{maintenance}\n\
-             Run it now:  launchctl kickstart gui/$(id -u)/{LABEL}\n\
+             Run it now: launchctl kickstart gui/$(id -u)/{LABEL}\n\
              If the log says that a source was skipped, give chronocopy Full Disk Access under\n\
              System Settings → Privacy & Security.\n",
             self.plist, self.log,
@@ -659,7 +659,7 @@ impl Scheduler {
             (format!(", with maintenance from {hour:02}:00"), format!(" --maintain {hour}"))
         });
         match (self.installed, self.loaded) {
-            (true, true) => format!("Scheduler installed and loaded{with}  ({file})"),
+            (true, true) => format!("Scheduler installed and loaded{with} ({file})"),
             (true, false) => {
                 format!("Scheduler installed but not loaded; run `chronocopy schedule install{flag}` to load it")
             }
