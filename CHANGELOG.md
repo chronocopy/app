@@ -6,6 +6,8 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-25
+
 ### Changed
 
 - `cleanup`, `compress` and `purge` delete `jobs` files at once and ask the NAS less about folders.
