@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use super::{Count, maintenance, report, session::Session};
 use crate::{
-    domain::{pattern::Selector, refs::StoredFile, types::FileKey},
+    domain::{manifest::Manifest, pattern::Selector, refs::StoredFile, types::FileKey},
     infra::{config::Source, scan::would_back_up},
 };
 
@@ -50,6 +50,7 @@ pub fn run(
             matched.insert(StoredFile::of(&config.host, entry));
         }
     }
+    let unmatched = selector.unmatched(mine.manifests().flat_map(Manifest::stored).map(|entry| &entry.key));
     let snapshots_touched =
         mine.snapshots.iter().filter(|manifest| manifest.stored().any(|entry| selector.selects(&entry.key))).count();
     let edited = mine.edit(|manifest| {
@@ -69,6 +70,7 @@ pub fn run(
         warnings: lock
             .iter()
             .flat_map(|lock| lock.recovered.iter().cloned())
+            .chain(unmatched)
             .chain(still_backed_up(session, &files))
             .collect(),
         files: files.into_iter().collect(),

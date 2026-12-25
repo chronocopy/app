@@ -22,7 +22,7 @@ pub mod session;
 pub mod speedtest;
 pub mod status;
 
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use chrono::{DateTime, FixedOffset, Local, TimeDelta, Utc};
 use schemars::JsonSchema;
@@ -31,7 +31,8 @@ use serde::Serialize;
 use crate::domain::{
     duration,
     failure::Exit,
-    types::{FileKey, Store},
+    pattern::parents,
+    types::{FileKey, RelPath, Store},
 };
 
 /// The result of a command: printed as text or as one JSON document.
@@ -74,6 +75,35 @@ macro_rules! report {
     };
 }
 use report;
+
+/// A folder and the files counted in it, in place of those files.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct FolderTotal {
+    /// Below the source; `null` is the source itself.
+    pub path: Option<RelPath>,
+    /// Only the files directly in the folder are counted: it is above the level, so its subfolders have
+    /// entries of their own.
+    pub direct_only: bool,
+    #[serde(flatten)]
+    pub total: Count,
+}
+
+/// The files of one source by folder, `level` deep: in path order, the source itself last, none at level 0.
+/// Every file is counted once, so the entries add up to the source total.
+pub fn by_folder<'a>(files: impl IntoIterator<Item = (&'a RelPath, u64)>, level: usize) -> Vec<FolderTotal> {
+    if level == 0 {
+        return Vec::new();
+    }
+    let mut counts = BTreeMap::<(Option<RelPath>, bool), Count>::new();
+    for (path, size) in files {
+        let direct_only = parents(path.as_str()).count() < level;
+        counts.entry((path.folder(level), direct_only)).or_default().add(size);
+    }
+    let mut folders: Vec<_> =
+        counts.into_iter().map(|((path, direct_only), total)| FolderTotal { path, direct_only, total }).collect();
+    folders.sort_by_key(|folder| folder.path.is_none());
+    folders
+}
 
 /// A backed-up file as reports show it.
 #[derive(Debug, Clone, Serialize, JsonSchema)]

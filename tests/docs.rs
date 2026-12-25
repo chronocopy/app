@@ -26,6 +26,13 @@ fn generated_documents_are_current() {
 }
 
 #[test]
+fn the_guide_leaves_the_json_formats_to_their_own_flag() {
+    let (guide, formats) = (docs::llm_guide(), docs::json_md());
+    assert!(!guide.contains("# JSON output") && guide.contains("llm-guide --json-formats"));
+    assert!(docs::llms_full() == format!("{guide}\n{formats}"));
+}
+
+#[test]
 fn the_changelog_has_a_section_for_this_version() {
     let changelog = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("CHANGELOG.md")).unwrap();
     let section = match env!("CARGO_PKG_VERSION") {

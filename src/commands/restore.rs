@@ -132,21 +132,24 @@ fn select(session: &Session, options: &Options) -> Result<(Selection, Option<Vec
             let message = picks.warnings(back).join("; ");
             bail!(Failure::new(Code::NotFound, message, "Restore ~0, the newest copy."));
         }
-        let warnings = picks.warnings(back);
+        let keys = manifests.iter().flat_map(|m| &m.files).map(|entry| &entry.key);
+        let warnings = options.selector.unmatched(keys).into_iter().chain(picks.warnings(back)).collect();
         let files = picks.found.into_iter().map(|version| version.entry).collect();
         return Ok((Selection { snapshot: None, files, warnings }, Some(manifests)));
     }
     if options.date.is_none() && !options.deleted {
-        bail!(Failure::new(Code::Usage, "nothing says which state to restore", "Pass --date or --version."));
+        bail!(Failure::new(Code::Usage, "nothing says which state to restore", "Pass --date, --version or --deleted."));
     }
     let manifest = history::resolve(session, options.date.as_ref())?;
     let wanted = |entry: &&FileEntry| options.selector.selects(&entry.key);
-    let files = if options.deleted {
-        manifest.deleted.iter().map(|t| &t.file).filter(wanted).cloned().collect()
+    let (files, warnings) = if options.deleted {
+        let files = manifest.deleted.iter().map(|t| &t.file).filter(wanted).cloned().collect();
+        (files, options.selector.unmatched(manifest.deleted.iter().map(|t| &t.file.key)))
     } else {
-        manifest.files.iter().filter(wanted).cloned().collect()
+        let files = manifest.files.iter().filter(wanted).cloned().collect();
+        (files, options.selector.unmatched(manifest.files.iter().map(|entry| &entry.key)))
     };
-    Ok((Selection { snapshot: Some(manifest.id), files, warnings: vec![] }, None))
+    Ok((Selection { snapshot: Some(manifest.id), files, warnings }, None))
 }
 
 struct FileOutcome {

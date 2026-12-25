@@ -1,20 +1,23 @@
 //! `snapshots`, `ls` and `versions`: reading what the snapshots hold.
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use anyhow::Result;
 use chrono::{DateTime, FixedOffset, Local, Utc};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{FileInfo, Freshness, Report, local_time, report, session::Session};
+use super::{Count, FileInfo, FolderTotal, Freshness, Report, by_folder, local_time, report, session::Session};
 use crate::domain::{
     dates::DateSpec,
     history::{Event, History, Version, histories},
     manifest::Manifest,
     pattern::Selector,
     refs::{Dedup, LiveSet},
-    types::{FileKey, SnapshotId},
+    types::{FileKey, SnapshotId, SourceName},
 };
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -136,6 +139,8 @@ pub struct LsOptions {
     pub date: Option<DateSpec>,
     pub version: Option<usize>,
     pub deleted: bool,
+    /// Add the files up by folder, this many deep, instead of listing them.
+    pub level: Option<usize>,
     pub selector: Selector,
 }
 
@@ -151,8 +156,35 @@ pub struct LsFile {
 pub struct LsReport {
     /// Absent with `--version`, where each file has its own.
     pub snapshot: Option<SnapshotId>,
+    /// Empty with `--level`.
     pub files: Vec<LsFile>,
+    /// Only with `--level`: the files added up by source and folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Vec<LsSource>>,
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LsSource {
+    pub name: SourceName,
+    /// In path order, the source itself last. Empty at level 0.
+    pub folders: Vec<FolderTotal>,
+    pub total: Count,
+}
+
+fn by_source(files: &[LsFile], level: usize) -> Vec<LsSource> {
+    let mut sources = BTreeMap::<&SourceName, Vec<_>>::new();
+    for listed in files {
+        sources.entry(&listed.file.key.source).or_default().push((&listed.file.key.path, listed.file.size));
+    }
+    sources
+        .into_iter()
+        .map(|(name, files)| LsSource {
+            name: name.clone(),
+            total: files.iter().map(|(_, size)| *size).collect(),
+            folders: by_folder(files, level),
+        })
+        .collect()
 }
 
 /// The snapshot a date means, or the newest one.
@@ -164,26 +196,35 @@ pub fn resolve(session: &Session, date: Option<&DateSpec>) -> Result<Manifest> {
 
 pub fn ls(session: &Session, options: &LsOptions) -> Result<LsReport> {
     let listed = |file: FileInfo| LsFile { file, deleted_at: None };
-    if let Some(back) = options.version {
-        let manifests = session.repo.manifests(&session.config.host)?;
-        let picks = pick_versions(&manifests, &options.selector, back);
-        let warnings = picks.warnings(back);
-        let files = picks.found.iter().map(|version| listed((&version.entry).into())).collect();
-        return Ok(LsReport { snapshot: None, files, warnings });
-    }
-    let manifest = resolve(session, options.date.as_ref())?;
     let selector = &options.selector;
-    let files = if options.deleted {
-        manifest
-            .deleted
-            .iter()
-            .filter(|t| selector.selects(&t.file.key))
-            .map(|t| LsFile { file: (&t.file).into(), deleted_at: Some(local_time(t.deleted_at)) })
-            .collect()
+    let (snapshot, files, warnings) = if let Some(back) = options.version {
+        let manifests = session.repo.manifests(&session.config.host)?;
+        let picks = pick_versions(&manifests, selector, back);
+        let unmatched = selector.unmatched(manifests.iter().flat_map(|m| &m.files).map(|entry| &entry.key));
+        let warnings = unmatched.into_iter().chain(picks.warnings(back)).collect();
+        let files = picks.found.iter().map(|version| listed((&version.entry).into())).collect();
+        (None, files, warnings)
     } else {
-        manifest.files.iter().filter(|e| selector.selects(&e.key)).map(|e| listed(e.into())).collect()
+        let manifest = resolve(session, options.date.as_ref())?;
+        let (files, warnings): (Vec<_>, _) = if options.deleted {
+            let files = manifest
+                .deleted
+                .iter()
+                .filter(|t| selector.selects(&t.file.key))
+                .map(|t| LsFile { file: (&t.file).into(), deleted_at: Some(local_time(t.deleted_at)) })
+                .collect();
+            (files, selector.unmatched(manifest.deleted.iter().map(|t| &t.file.key)))
+        } else {
+            let files = manifest.files.iter().filter(|e| selector.selects(&e.key)).map(|e| listed(e.into())).collect();
+            (files, selector.unmatched(manifest.files.iter().map(|e| &e.key)))
+        };
+        (Some(manifest.id), files, warnings)
     };
-    Ok(LsReport { snapshot: Some(manifest.id), files, warnings: vec![] })
+    let (files, sources) = match options.level {
+        Some(level) => (Vec::new(), Some(by_source(&files, level))),
+        None => (files, None),
+    };
+    Ok(LsReport { snapshot, files, sources, warnings })
 }
 
 #[derive(Debug, Default)]
@@ -268,7 +309,8 @@ pub fn versions_of(manifests: &[Manifest], options: &VersionsOptions) -> Result<
         })
         .filter(|file| !file.rows.is_empty())
         .collect();
-    Ok(VersionsReport { files, warnings: vec![] })
+    let warnings = options.selector.unmatched(manifests.iter().flat_map(|m| &m.files).map(|entry| &entry.key));
+    Ok(VersionsReport { files, warnings })
 }
 
 report!(LsReport => "chronocopy.ls/1", VersionsReport => "chronocopy.versions/1");

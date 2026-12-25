@@ -65,6 +65,7 @@ pub fn run(session: &Session, options: &Options) -> Result<ChangesReport> {
         warnings: vec![],
     };
     compare(&manifests, &options.selector, &mut report);
+    report.warnings = options.selector.unmatched(manifests.iter().flat_map(|m| &m.files).map(|entry| &entry.key));
     Ok(report)
 }
 

@@ -156,13 +156,19 @@ pub fn llms_txt() -> String {
     )
 }
 
-pub fn llms_full() -> String {
+/// What `llm-guide` prints: everything an agent needs to run commands, the ones it needs most first. The
+/// JSON formats are longer than all of it together, so they are asked for with `--json-formats`.
+pub fn llm_guide() -> String {
     format!(
         "# chronocopy: full reference\n\n> {SUMMARY}\n\n## Safety rules\n\n{SAFETY}\n## Exit codes\n\n{}\n\
-         {}\n{}\n{}{RECIPES}",
+         The formats of the `--json` documents are printed by `chronocopy llm-guide --json-formats`.\n\n\
+         {RECIPES}\n{}\n{}",
         exit_codes(),
         commands_md(),
-        config_md(),
-        json_md()
+        config_md()
     )
+}
+
+pub fn llms_full() -> String {
+    format!("{}\n{}", llm_guide(), json_md())
 }

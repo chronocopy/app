@@ -6,7 +6,7 @@ use chrono::{DateTime, FixedOffset};
 
 use crate::{
     commands::{
-        FileInfo, Freshness, Report,
+        Count, FileInfo, FolderTotal, Freshness, Report,
         backup::{BackupReport, FileChange},
         changes::ChangesReport,
         check::CheckReport,
@@ -387,6 +387,10 @@ impl Text for LsReport {
         if let Some(id) = self.snapshot {
             line!(out, "Snapshot {id}");
         }
+        for source in self.sources.iter().flatten() {
+            line!(out, "source {}", source.name);
+            folder_lines(&mut out, &source.folders, source.total);
+        }
         for listed in &self.files {
             let file = &listed.file;
             let deleted = listed.deleted_at.map(|t| format!("  deleted {}", minute(&t))).unwrap_or_default();
@@ -394,8 +398,17 @@ impl Text for LsReport {
             let store = current_mark(file.store);
             line!(out, "{size:>10}  {}  {}{store}{deleted}", minute(&file.modified), file.key);
         }
-        let bytes = self.files.iter().map(|f| f.file.size).sum();
-        line!(out, "{}, {}", files(self.files.len() as u64), size::format(bytes));
+        match &self.sources {
+            Some(sources) => {
+                let count = sources.iter().map(|source| source.total.files).sum();
+                let bytes = sources.iter().map(|source| source.total.bytes).sum();
+                line!(out, "{}, {} in total", files(count), size::format(bytes));
+            }
+            None => {
+                let bytes = self.files.iter().map(|f| f.file.size).sum();
+                line!(out, "{}, {}", files(self.files.len() as u64), size::format(bytes));
+            }
+        }
         out
     }
 }
@@ -582,6 +595,18 @@ impl Text for ConfigReport {
     }
 }
 
+/// The folders of one source with their totals, then the source's own.
+fn folder_lines(out: &mut String, folders: &[FolderTotal], total: Count) {
+    for folder in folders {
+        let name = folder.path.as_ref().map(|path| format!("{path}/  ")).unwrap_or_default();
+        let here = if folder.direct_only { " directly here" } else { "" };
+        let count = files(folder.total.files);
+        line!(out, "{:>10}  {name}({count}{here})", size::format(folder.total.bytes));
+    }
+    line!(out, "  {}, {}", files(total.files), size::format(total.bytes));
+    line!(out);
+}
+
 impl Text for EvaluateReport {
     fn text(&self) -> String {
         let mut out = String::new();
@@ -594,14 +619,7 @@ impl Text for EvaluateReport {
             for file in &source.files {
                 line!(out, "{:>10}  {}{}", size::format(file.size), file.path, current_mark(file.store));
             }
-            for folder in source.folders.iter().flatten() {
-                let name = folder.path.as_ref().map(|path| format!("{path}/  ")).unwrap_or_default();
-                let here = if folder.direct_only { " directly here" } else { "" };
-                let count = files(folder.total.files);
-                line!(out, "{:>10}  {name}({count}{here})", size::format(folder.total.bytes));
-            }
-            line!(out, "  {}, {}", files(source.total.files), size::format(source.total.bytes));
-            line!(out);
+            folder_lines(&mut out, source.folders.as_deref().unwrap_or_default(), source.total);
         }
         line!(out, "{}, {} in total", files(self.total.files), size::format(self.total.bytes));
         out
