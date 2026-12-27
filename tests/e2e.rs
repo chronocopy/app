@@ -4,13 +4,13 @@ mod support;
 
 use std::{
     fs::{self, File},
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{PermissionsExt, symlink},
     path::PathBuf,
     time::SystemTime,
 };
 
 use chronocopy::domain::types::HostName;
-use support::Env;
+use support::{Env, extras, tag, tree};
 
 const SMALL_LIMIT: &str = "[large_files]\ndefault_limit = \"10\"\n";
 
@@ -1028,4 +1028,72 @@ fn files_are_found_by_real_path_and_in_either_accent_spelling() {
     assert_eq!(docs["folders"][0]["path"], "Ko\u{308}nyv");
     let text = env.run(&["ls", "--level", "1"]).exits(0).out;
     assert!(text.contains("2 files, 16 B in total"), "{text}");
+}
+
+#[test]
+fn another_hosts_files_are_read_and_restored_with_host() {
+    let env = Env::new();
+    env.configure(SMALL_LIMIT);
+    env.write("docs/a.txt", "first");
+    env.write("docs/big.bin", "a large file here");
+    fs::create_dir_all(env.path("docs/empty")).unwrap();
+    symlink("a.txt", env.path("docs/link")).unwrap();
+    tag(&env, "docs/a.txt", "colour", b"red");
+    env.run(&["backup"]).exits(0);
+    env.write("docs/a.txt", "second, longer");
+    env.run(&["backup"]).exits(0);
+    let backed_up = (tree(&env.path(""), &["docs"]), extras(&env.path(""), &["docs"]));
+
+    // The new Mac: same sources, another name, nothing backed up yet.
+    env.configure_as("newmac", SMALL_LIMIT);
+    let mine = env.run_json(&["snapshots"]).exits(0).json();
+    assert_eq!(mine["snapshots"].as_array().unwrap().len(), 0, "{mine}");
+    let theirs = env.run_json(&["snapshots", "--host", "testmac"]).exits(0).json();
+    assert_eq!(theirs["host"], "testmac");
+    assert_eq!(theirs["snapshots"].as_array().unwrap().len(), 2, "{theirs}");
+    let listed = env.run_json(&["ls", "--host", "testmac"]).exits(0).json();
+    assert_eq!(listed["files"].as_array().unwrap().len(), 3, "{listed}");
+    let versions = env.run_json(&["versions", "--host", "testmac", "docs/a.txt"]).exits(0).json();
+    assert_eq!(versions["files"][0]["rows"].as_array().unwrap().len(), 2, "{versions}");
+    let changes = env.run_json(&["changes", "--host", "testmac"]).exits(0).json();
+    assert_eq!(changes["modified"][0]["path"], "a.txt", "{changes}");
+
+    env.run(&["restore", "--host", "testmac", "--date", "latest", "--to", &env.to("out")]).exits(0);
+    assert_eq!((tree(&env.path("out"), &["docs"]), extras(&env.path("out"), &["docs"])), backed_up);
+    env.run(&["restore", "--host", "testmac", "--version", "~1", "--to", &env.to("older"), "docs/a.txt"]).exits(0);
+    assert_eq!(env.read("older/docs/a.txt"), "first");
+    env.run(&["restore", "--host", "testmac", "--version", "~0", "--to", &env.to("newest"), "docs/big.bin"]).exits(0);
+    assert_eq!(env.read("newest/docs/big.bin"), "a large file here");
+}
+
+#[test]
+fn hosts_are_listed_and_an_unknown_one_is_refused() {
+    let env = Env::new();
+    let none = env.run_json(&["repo", "hosts"]).exits(0).json();
+    assert_eq!(none["schema"], "chronocopy.hosts/1");
+    assert_eq!(none["hosts"].as_array().unwrap().len(), 0);
+    let failure = env.run_json(&["ls", "--host", "testmac"]).exits(1).json();
+    assert!(failure["hint"].as_str().unwrap().contains("no backups"), "{failure}");
+
+    env.write("docs/a.txt", "content");
+    env.run(&["backup"]).exits(0);
+    env.configure_as("other", "");
+    env.run(&["backup"]).exits(0);
+
+    let hosts = env.run_json(&["repo", "hosts"]).exits(0).json();
+    let rows: Vec<_> = hosts["hosts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|host| (host["name"].as_str().unwrap(), host["this_mac"] == true, host["snapshots"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(rows, [("other", true, 1), ("testmac", false, 1)], "{hosts}");
+    assert!(env.run(&["repo", "hosts"]).exits(0).out.contains("(this Mac)"));
+
+    let failure = env.run_json(&["snapshots", "--host", "testmca"]).exits(1).json();
+    assert_eq!(failure["code"], "not_found");
+    assert!(failure["hint"].as_str().unwrap().contains("other, testmac"), "{failure}");
+    // Only the commands that read take a host.
+    let usage = env.run_json(&["backup", "--host", "testmac"]).exits(1).json();
+    assert_eq!(usage["code"], "usage");
 }

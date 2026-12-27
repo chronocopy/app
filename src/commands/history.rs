@@ -1,4 +1,4 @@
-//! `snapshots`, `ls` and `versions`: reading what the snapshots hold.
+//! `snapshots`, `ls`, `versions` and `repo hosts`: reading what the snapshots hold.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -19,6 +19,22 @@ use crate::domain::{
     refs::{Dedup, LiveSet},
     types::{FileKey, SnapshotId, SourceName},
 };
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct HostInfo {
+    pub name: String,
+    /// The `host` of this config.
+    pub this_mac: bool,
+    pub snapshots: usize,
+    pub latest: Option<DateTime<FixedOffset>>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct HostsReport {
+    /// In name order.
+    pub hosts: Vec<HostInfo>,
+    pub warnings: Vec<String>,
+}
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SnapshotInfo {
@@ -54,6 +70,25 @@ impl Report for ListReport {
     fn stale(&self) -> bool {
         self.freshness.stale
     }
+}
+
+/// Who has backups here. Reads only the names of the snapshots, not the manifests.
+pub fn hosts(session: &Session) -> Result<HostsReport> {
+    let hosts = session
+        .repo
+        .hosts()?
+        .into_iter()
+        .map(|host| {
+            let ids = session.repo.snapshot_ids(&host)?;
+            Ok(HostInfo {
+                name: host.to_string(),
+                this_mac: host == session.config.host,
+                snapshots: ids.len(),
+                latest: ids.last().map(|id| local_time(id.time())),
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(HostsReport { hosts, warnings: vec![] })
 }
 
 /// One row per snapshot, oldest first, as `manifests` must be.
@@ -324,7 +359,11 @@ pub fn versions_of(manifests: &[Manifest], options: &VersionsOptions) -> Result<
     Ok(VersionsReport { files, warnings })
 }
 
-report!(LsReport => "chronocopy.ls/1", VersionsReport => "chronocopy.versions/1");
+report!(
+    HostsReport => "chronocopy.hosts/1",
+    LsReport => "chronocopy.ls/1",
+    VersionsReport => "chronocopy.versions/1"
+);
 
 #[cfg(test)]
 mod tests {

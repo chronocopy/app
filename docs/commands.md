@@ -291,6 +291,9 @@ Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
+      --host <NAME>
+          Read the snapshots of this host instead of your own; `repo hosts` lists them
+
       --max-age <DURATION>
           Exit with code 5 if the newest snapshot is older than this, such as 26h or 2d. A backup that finds nothing to change writes no snapshot, so use more than your longest stretch without changes
 
@@ -319,20 +322,23 @@ Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
+      --host <NAME>
+          Read the snapshots of this host instead of your own; `repo hosts` lists them
+
       --date <DATE>
           Snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
+      --json
+          Print the result as one JSON document on stdout
+
       --version <~N>
           Version of each file instead of a snapshot: ~0 is the newest; quote it, as in '~1'
 
       --deleted
           The last version of kept deleted files instead
-
-      --json
-          Print the result as one JSON document on stdout
 
       --level <N>
           Add up the files by folder, N deep, instead of listing them; 0 shows only totals
@@ -356,23 +362,26 @@ Arguments:
           Files, as <source>/<glob> or a real path
 
 Options:
-      --all
-          Also show snapshots where nothing changed
-
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
+      --host <NAME>
+          Read the snapshots of this host instead of your own; `repo hosts` lists them
+
+      --all
+          Also show snapshots where nothing changed
+
       --no-mount
           Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
 
       --since <DATE>
           Only from this date on
 
       --exclude <PATTERN>
           Leave these out, as <source>/<glob> or a real path
-
-      --json
-          Print the result as one JSON document on stdout
 
   -h, --help
           Print help
@@ -393,20 +402,23 @@ Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
+      --host <NAME>
+          Read the snapshots of this host instead of your own; `repo hosts` lists them
+
       --from <DATE>
           Older snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N, counted from the newest [default: the one before --to]
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
+      --json
+          Print the result as one JSON document on stdout
+
       --to <DATE>
           Newer snapshot, in the same forms [default: latest]
 
       --exclude <PATTERN>
           Leave these out, as <source>/<glob> or a real path
-
-      --json
-          Print the result as one JSON document on stdout
 
   -h, --help
           Print help
@@ -427,20 +439,23 @@ Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
+      --host <NAME>
+          Read the snapshots of this host instead of your own; `repo hosts` lists them
+
       --date <DATE>
           Snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
+      --json
+          Print the result as one JSON document on stdout
+
       --version <~N>
           Version of each file instead of a snapshot: ~0 is the newest; quote it, as in '~1'
 
       --deleted
           The last version of kept deleted files instead
-
-      --json
-          Print the result as one JSON document on stdout
 
       --to <DIR>
           Target folder
@@ -520,6 +535,7 @@ Usage: chronocopy repo [OPTIONS] <COMMAND>
 
 Commands:
   init       Create the repository on the NAS
+  hosts      List the hosts that have backups in the repository
   speedtest  Measure how fast the NAS takes and gives back one large file and 1,000 small ones
 
 Options:
@@ -542,6 +558,27 @@ Options:
 Create the repository on the NAS
 
 Usage: chronocopy repo init [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy repo hosts`
+
+```text
+List the hosts that have backups in the repository
+
+Usage: chronocopy repo hosts [OPTIONS]
 
 Options:
       --config <FILE>

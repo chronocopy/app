@@ -16,7 +16,7 @@ use crate::{
         config_evaluate::EvaluateReport,
         config_init::ConfigInitReport,
         config_open::{ConfigEditReport, ConfigPathReport},
-        history::{ListReport, LsReport, VersionsReport},
+        history::{HostsReport, ListReport, LsReport, VersionsReport},
         init::InitReport,
         ps::PsReport,
         purge::PurgeReport,
@@ -352,6 +352,24 @@ impl Text for PurgeReport {
             self.snapshots_touched,
             size::format(self.freed.bytes),
         );
+        out
+    }
+}
+
+impl Text for HostsReport {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        if self.hosts.is_empty() {
+            line!(out, "No host has backed up to this repository yet.");
+            return out;
+        }
+        let width = self.hosts.iter().map(|host| host.name.len()).max().unwrap_or(0).max(4);
+        line!(out, "{:<width$} {:>9}  latest snapshot", "host", "snapshots");
+        for host in &self.hosts {
+            let latest = host.latest.map_or_else(|| "none".into(), |t| minute(&t));
+            let mine = if host.this_mac { "  (this Mac)" } else { "" };
+            line!(out, "{:<width$} {:>9}  {latest}{mine}", host.name, number(host.snapshots as u64));
+        }
         out
     }
 }

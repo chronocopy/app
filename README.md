@@ -408,6 +408,8 @@ To see where the space on the NAS goes, add up the files by folder with `chronoc
 | See which files have been deleted | `chronocopy ls --deleted` |
 | Bring deleted files back | `chronocopy restore --deleted --to ~/Restore 'docs/old'` |
 | Restore absolutely everything | `chronocopy restore --date latest --to ~/Restore` |
+| See which Macs have backups | `chronocopy repo hosts` |
+| Restore another Mac's files | `chronocopy restore --host old-mac --date latest --to ~/Restore` |
 
 For example, this is how you find a file that you deleted from your Mac and bring back its folder:
 
@@ -531,7 +533,10 @@ afterwards, and with the `--no-mount` option it insists on finding an existing m
 one.
 
 You can also share one repository between several Macs, provided that each of them has its own `host`
-name in its config file.
+name in its config file. `chronocopy repo hosts` lists them, and `snapshots`, `ls`, `versions`, `changes`
+and `restore` read another Mac's backups with `--host`, which is how you get your files back on a new or
+replacement Mac. A real path such as `~/.zshrc` is then still matched against the sources of the Mac you
+are on.
 
 ## What is and is not backed up
 

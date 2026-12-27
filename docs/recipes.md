@@ -73,12 +73,17 @@ chronocopy restore --deleted --to ~/Restore 'docs/old-notes.md'
 
 ## Restore a whole Mac
 
-If you are moving to a new machine, first make sure that the config file on the new Mac uses the same
-`host` name as the old one did, and then restore everything from the latest backup.
+On a new machine, or when one is lost, look up the name that the old Mac had in the repository, and
+restore everything from its latest backup. The `host` in the new config file does not need to change.
+`snapshots`, `ls`, `versions` and `changes` take `--host` too.
 
 ```bash
-chronocopy restore --date latest --to ~/Restore
+chronocopy repo hosts
+chronocopy restore --host old-mac --date latest --to ~/Restore
 ```
+
+A real path such as `~/Documents` is looked up in the sources of this config, so use `<source>/<glob>`
+patterns where the old Mac had other folders.
 
 ## See what changed since the last backup
 

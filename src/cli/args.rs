@@ -10,6 +10,7 @@ use crate::domain::{
     duration,
     schedule::{Every, Hour},
     size,
+    types::HostName,
 };
 
 const VERSION: &str = concat!(
@@ -33,6 +34,7 @@ const MAX_AGE: &str = "Exit with code 5 if the newest snapshot is older than thi
 finds nothing to change writes no snapshot, so use more than your longest stretch without changes";
 const EXCLUDE: &str = "Leave these out, as <source>/<glob> or a real path";
 const KEEP: &str = "Keep these, as <source>/<glob> or a real path";
+const HOST: &str = "Read the snapshots of this host instead of your own; `repo hosts` lists them";
 const RESTORE_EXAMPLES: &str = "\
 Say which state to restore with --date, --version or --deleted.
 
@@ -153,11 +155,15 @@ pub enum Command {
     },
     /// List the snapshots of this host
     Snapshots {
+        #[command(flatten)]
+        host: HostArgs,
         #[arg(long, value_name = "DURATION", value_parser = duration::parse, help = MAX_AGE)]
         max_age: Option<Duration>,
     },
     /// List files as they were at a date
     Ls {
+        #[command(flatten)]
+        host: HostArgs,
         #[command(flatten)]
         state: StateArgs,
         /// Add up the files by folder, N deep, instead of listing them; 0 shows only totals
@@ -168,6 +174,8 @@ pub enum Command {
     },
     /// Show when matching files changed
     Versions {
+        #[command(flatten)]
+        host: HostArgs,
         /// Also show snapshots where nothing changed
         #[arg(long)]
         all: bool,
@@ -182,6 +190,8 @@ pub enum Command {
     },
     /// Show what changed between two snapshots; by default what the last backup did
     Changes {
+        #[command(flatten)]
+        host: HostArgs,
         /// Older snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N, counted from the
         /// newest [default: the one before --to]
         #[arg(long, value_name = "DATE", value_parser = str::parse::<DateSpec>)]
@@ -195,6 +205,8 @@ pub enum Command {
     /// Copy files as they were into a folder; originals are never touched
     #[command(after_help = RESTORE_EXAMPLES)]
     Restore {
+        #[command(flatten)]
+        host: HostArgs,
         #[command(flatten)]
         state: StateArgs,
         /// Target folder
@@ -247,6 +259,8 @@ pub enum Command {
 pub enum RepoCommand {
     /// Create the repository on the NAS
     Init,
+    /// List the hosts that have backups in the repository
+    Hosts,
     /// Measure how fast the NAS takes and gives back one large file and 1,000 small ones
     Speedtest {
         /// Size of the large file; the small ones add up to the same
@@ -336,6 +350,13 @@ pub struct BackupArgs {
     pub strict: bool,
 }
 
+/// Whose snapshots a command reads. Never on a command that writes or deletes.
+#[derive(Debug, Args)]
+pub struct HostArgs {
+    #[arg(long, value_name = "NAME", value_parser = str::parse::<HostName>, help = HOST)]
+    pub host: Option<HostName>,
+}
+
 /// Which state of the files a command looks at.
 #[derive(Debug, Args)]
 pub struct StateArgs {
@@ -391,6 +412,7 @@ mod tests {
                 "no_progress" => &[NO_PROGRESS],
                 "break_lock" => &[BREAK_LOCK, BREAK_LOCKS],
                 "max_age" => &[MAX_AGE],
+                "host" => &[HOST],
                 _ => &[],
             }
         };
