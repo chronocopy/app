@@ -114,8 +114,10 @@ pub struct FileInfo {
     pub modified: DateTime<FixedOffset>,
     pub hash: String,
     pub store: Store,
-    /// Octal, such as `755`.
+    /// Octal, such as `755`; absent for a symbolic link.
     pub permissions: Option<String>,
+    /// Where a symbolic link points.
+    pub link_target: Option<String>,
 }
 
 impl From<&crate::domain::manifest::FileEntry> for FileInfo {
@@ -127,6 +129,7 @@ impl From<&crate::domain::manifest::FileEntry> for FileInfo {
             hash: entry.hash.hex(),
             store: entry.store,
             permissions: entry.mode.map(|mode| mode.to_string()),
+            link_target: entry.link.clone(),
         }
     }
 }

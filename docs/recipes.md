@@ -227,12 +227,15 @@ chronocopy check
 
 ## Know what is not backed up
 
-For every regular file chronocopy keeps the content, name, modification time and permissions. It does not
-keep:
+For every regular file chronocopy keeps the content, name, modification time, permissions and extended
+attributes (Finder tags, comments, custom icons, resource forks). It keeps symbolic links as links, never
+following them, and also empty folders and the extended attributes of folders. It does not keep:
 
 - the owner and group of a file, the setuid, setgid and sticky bits, or the permissions of folders;
-- extended attributes, Finder tags, access control lists and resource forks;
-- symbolic links and empty folders;
+- access control lists and file flags, such as "locked" or "hidden";
+- the modification times of folders and of symbolic links;
+- the attributes `com.apple.provenance`, `com.apple.macl` and `com.apple.lastuseddate#PS`, which macOS
+  manages, and the attributes of symbolic links and of a source folder itself;
 - files whose names are not valid UTF-8, which are skipped with a warning.
 
 A file over the size limit (100 MB unless `[large_files]` says otherwise) keeps one current copy without

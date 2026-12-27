@@ -253,12 +253,15 @@ chronocopy check
 
 ## Know what is not backed up
 
-For every regular file chronocopy keeps the content, name, modification time and permissions. It does not
-keep:
+For every regular file chronocopy keeps the content, name, modification time, permissions and extended
+attributes (Finder tags, comments, custom icons, resource forks). It keeps symbolic links as links, never
+following them, and also empty folders and the extended attributes of folders. It does not keep:
 
 - the owner and group of a file, the setuid, setgid and sticky bits, or the permissions of folders;
-- extended attributes, Finder tags, access control lists and resource forks;
-- symbolic links and empty folders;
+- access control lists and file flags, such as "locked" or "hidden";
+- the modification times of folders and of symbolic links;
+- the attributes `com.apple.provenance`, `com.apple.macl` and `com.apple.lastuseddate#PS`, which macOS
+  manages, and the attributes of symbolic links and of a source folder itself;
 - files whose names are not valid UTF-8, which are skipped with a warning.
 
 A file over the size limit (100 MB unless `[large_files]` says otherwise) keeps one current copy without
@@ -1640,6 +1643,13 @@ The `diff` command prints the same document as `backup` does, but with the schem
             "$ref": "#/$defs/FileChange"
           }
         },
+        "attributes_changed": {
+          "description": "Same content, other extended attributes, such as Finder tags.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          }
+        },
         "deleted": {
           "type": "array",
           "items": {
@@ -1675,6 +1685,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "modified",
         "deleted",
         "permissions_changed",
+        "attributes_changed",
         "no_longer_backed_up"
       ]
     },
@@ -1693,6 +1704,11 @@ The `diff` command prints the same document as `backup` does, but with the schem
           "description": "Large file: one current copy, no history.",
           "type": "string",
           "const": "current"
+        },
+        {
+          "description": "A symbolic link: its target is in the manifest, nothing is stored.",
+          "type": "string",
+          "const": "link"
         }
       ]
     },
@@ -2667,6 +2683,13 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "hash": {
           "type": "string"
         },
+        "link_target": {
+          "description": "Where a symbolic link points.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "modified": {
           "type": "string",
           "format": "date-time"
@@ -2675,7 +2698,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
           "$ref": "#/$defs/RelPath"
         },
         "permissions": {
-          "description": "Octal, such as `755`.",
+          "description": "Octal, such as `755`; absent for a symbolic link.",
           "type": [
             "string",
             "null"
@@ -2746,6 +2769,11 @@ The `diff` command prints the same document as `backup` does, but with the schem
           "description": "Large file: one current copy, no history.",
           "type": "string",
           "const": "current"
+        },
+        {
+          "description": "A symbolic link: its target is in the manifest, nothing is stored.",
+          "type": "string",
+          "const": "link"
         }
       ]
     }
@@ -2797,6 +2825,13 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "hash": {
           "type": "string"
         },
+        "link_target": {
+          "description": "Where a symbolic link points.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "modified": {
           "type": "string",
           "format": "date-time"
@@ -2805,7 +2840,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
           "$ref": "#/$defs/RelPath"
         },
         "permissions": {
-          "description": "Octal, such as `755`.",
+          "description": "Octal, such as `755`; absent for a symbolic link.",
           "type": [
             "string",
             "null"
@@ -2877,6 +2912,11 @@ The `diff` command prints the same document as `backup` does, but with the schem
           "description": "Large file: one current copy, no history.",
           "type": "string",
           "const": "current"
+        },
+        {
+          "description": "A symbolic link: its target is in the manifest, nothing is stored.",
+          "type": "string",
+          "const": "link"
         }
       ]
     },
@@ -3003,6 +3043,13 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "hash": {
           "type": "string"
         },
+        "link_target": {
+          "description": "Where a symbolic link points.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "modified": {
           "type": "string",
           "format": "date-time"
@@ -3011,7 +3058,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
           "$ref": "#/$defs/RelPath"
         },
         "permissions": {
-          "description": "Octal, such as `755`.",
+          "description": "Octal, such as `755`; absent for a symbolic link.",
           "type": [
             "string",
             "null"
@@ -3059,6 +3106,11 @@ The `diff` command prints the same document as `backup` does, but with the schem
           "description": "Large file: one current copy, no history.",
           "type": "string",
           "const": "current"
+        },
+        {
+          "description": "A symbolic link: its target is in the manifest, nothing is stored.",
+          "type": "string",
+          "const": "link"
         }
       ]
     }
@@ -3088,6 +3140,13 @@ The `diff` command prints the same document as `backup` does, but with the schem
       "type": "array",
       "items": {
         "$ref": "#/$defs/FileInfo"
+      }
+    },
+    "folders": {
+      "description": "Empty folders and folders with extended attributes, likewise.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileKey"
       }
     },
     "latest_copy_only": {
@@ -3121,6 +3180,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "dry_run",
     "to",
     "files",
+    "folders",
     "bytes",
     "latest_copy_only",
     "warnings"
@@ -3133,6 +3193,13 @@ The `diff` command prints the same document as `backup` does, but with the schem
         "hash": {
           "type": "string"
         },
+        "link_target": {
+          "description": "Where a symbolic link points.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "modified": {
           "type": "string",
           "format": "date-time"
@@ -3141,7 +3208,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
           "$ref": "#/$defs/RelPath"
         },
         "permissions": {
-          "description": "Octal, such as `755`.",
+          "description": "Octal, such as `755`; absent for a symbolic link.",
           "type": [
             "string",
             "null"
@@ -3205,6 +3272,11 @@ The `diff` command prints the same document as `backup` does, but with the schem
           "description": "Large file: one current copy, no history.",
           "type": "string",
           "const": "current"
+        },
+        {
+          "description": "A symbolic link: its target is in the manifest, nothing is stored.",
+          "type": "string",
+          "const": "link"
         }
       ]
     }
@@ -3845,6 +3917,11 @@ The `diff` command prints the same document as `backup` does, but with the schem
           "description": "Large file: one current copy, no history.",
           "type": "string",
           "const": "current"
+        },
+        {
+          "description": "A symbolic link: its target is in the manifest, nothing is stored.",
+          "type": "string",
+          "const": "link"
         }
       ]
     }

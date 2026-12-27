@@ -205,7 +205,8 @@ pub fn select<'a>(manifest: &'a Manifest, selector: &Selector, deleted: bool) ->
         let kept = deleted.then_some(&manifest.deleted).into_iter().flatten();
         live.chain(kept.map(|tombstone| (&tombstone.file, Some(tombstone.deleted_at))))
     };
-    let warnings = selector.unmatched(all().map(|(entry, _)| &entry.key));
+    let folders = (!deleted).then_some(&manifest.folders).into_iter().flatten().map(|folder| &folder.key);
+    let warnings = selector.unmatched(all().map(|(entry, _)| &entry.key).chain(folders));
     (all().filter(|(entry, _)| selector.selects(&entry.key)).collect(), warnings)
 }
 
@@ -347,6 +348,8 @@ mod tests {
                     mode: None,
                     hash: blake3::hash(content.as_bytes()).into(),
                     store: Store::Object,
+                    attributes: Default::default(),
+                    link: None,
                 };
                 Manifest::new(HostName::parse("h").unwrap(), id, vec![], vec![entry], vec![])
             })

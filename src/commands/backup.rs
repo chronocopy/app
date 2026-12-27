@@ -2,7 +2,7 @@
 
 use std::{
     cell::RefCell,
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     fs,
     io::{self, ErrorKind},
     path::Path,
@@ -27,15 +27,16 @@ use super::{
 };
 use crate::{
     domain::{
+        attributes::{Attributes, Value},
         failure::{Code, Failure},
-        manifest::{FileEntry, Manifest, SourceRoot, Tombstone},
-        plan::{Change, Plan, Scanned, Transfer},
-        refs::StoredFile,
-        types::{ContentHash, HostName, RelPath, SnapshotId, SourceName, Store},
+        manifest::{FileEntry, FolderEntry, Manifest, SourceRoot, Tombstone},
+        plan::{Change, Content, Plan, Scanned, Transfer},
+        refs::{self, StoredFile},
+        types::{ContentHash, FileKey, HostName, RelPath, SnapshotId, SourceName, Store},
     },
     infra::{
         config::Source,
-        files::{Copied, CopyError, hash_file, mtime_nanos},
+        files::{Copied, CopyError, hash_file, mtime_nanos, read_attribute},
         interrupt::Interrupt,
         repo::Repo,
     },
@@ -72,6 +73,8 @@ pub struct SourceChanges {
     pub deleted: Vec<FileChange>,
     /// Same content, other permissions; nothing is copied.
     pub permissions_changed: Vec<FileChange>,
+    /// Same content, other extended attributes, such as Finder tags.
+    pub attributes_changed: Vec<FileChange>,
     pub no_longer_backed_up: Vec<FileChange>,
 }
 
@@ -116,6 +119,7 @@ impl BackupReport {
                 modified: vec![],
                 deleted: vec![],
                 permissions_changed: vec![],
+                attributes_changed: vec![],
                 no_longer_backed_up: vec![],
             });
             self.sources.len() - 1
@@ -136,6 +140,8 @@ impl BackupReport {
         match store {
             Store::Object => self.transfer.history.add(size),
             Store::Current => self.transfer.current_only.add(size),
+            // A link has nothing to copy.
+            Store::Link => {}
         }
     }
 
@@ -143,9 +149,14 @@ impl BackupReport {
         self.source(&entry.key.source).permissions_changed.push(FileChange::from(entry));
     }
 
+    fn attributes(&mut self, entry: &FileEntry) {
+        self.source(&entry.key.source).attributes_changed.push(FileChange::from(entry));
+    }
+
     /// What can be told from the plan alone, without reading any file.
     fn planned(&mut self, plan: &Plan) {
         plan.permissions.iter().for_each(|entry| self.permissions(entry));
+        plan.attributes.iter().for_each(|entry| self.attributes(entry));
         let change = FileChange::from;
         for entry in &plan.deleted {
             self.source(&entry.key.source).deleted.push(change(entry));
@@ -201,20 +212,24 @@ pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
         };
         match stored {
             Ok((hash, copied)) => {
-                let Scanned { size, mtime, mode } = transfer.scanned;
-                let entry =
-                    FileEntry { key: transfer.key.clone(), size, mtime, mode: Some(mode), hash, store: transfer.store };
+                let entry = entry_of(&transfer, hash);
                 // A file that was only touched is recorded, but is not a change worth reporting.
-                if transfer.previous.as_ref().is_none_or(|p| p.hash != hash || p.store != transfer.store) {
-                    report.changed(&transfer);
-                } else if transfer.change != Change::Verify
-                    && transfer.previous.as_ref().is_some_and(|p| p.permissions_differ(mode))
-                {
-                    report.permissions(&entry);
+                match transfer.previous.as_ref() {
+                    Some(before) if before.hash == hash && before.store == transfer.store => {
+                        if transfer.change != Change::Verify {
+                            if entry.mode.is_some_and(|mode| before.permissions_differ(mode)) {
+                                report.permissions(&entry);
+                            }
+                            if before.attributes != entry.attributes {
+                                report.attributes(&entry);
+                            }
+                        }
+                    }
+                    _ => report.changed(&transfer),
                 }
                 if copied {
-                    report.copied(transfer.store, size);
-                    written.push((StoredFile::of(&config.host, &entry), size));
+                    report.copied(transfer.store, entry.size);
+                    written.extend(StoredFile::content(&config.host, &entry).map(|file| (file, entry.size)));
                 }
                 files.push(entry);
             }
@@ -225,6 +240,8 @@ pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
             Err(Failed::Stop(error)) => return Err(error),
         }
     }
+    let mut folders = plan.folders;
+    store_attributes(session, &mut files, &mut folders, previous.as_ref(), &mut report.warnings, &mut written)?;
     session.interrupt.check()?;
     confirm_visible(repo, &written)?;
 
@@ -235,11 +252,16 @@ pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
         .iter()
         .map(|source| SourceRoot { name: source.name.clone(), path: source.path.display().to_string() })
         .collect();
-    let manifest = Manifest::new(config.host.clone(), SnapshotId::at(options.now), sources, files, deleted);
+    let manifest =
+        Manifest::new(config.host.clone(), SnapshotId::at(options.now), sources, files, deleted).with_folders(folders);
 
     let changed = match &previous {
-        Some(previous) => previous.files != manifest.files || previous.deleted != manifest.deleted,
-        None => !manifest.files.is_empty(),
+        Some(previous) => {
+            previous.files != manifest.files
+                || previous.deleted != manifest.deleted
+                || previous.folders != manifest.folders
+        }
+        None => !manifest.files.is_empty() || !manifest.folders.is_empty(),
     };
     if changed {
         report.snapshot = Some(write(repo, manifest)?);
@@ -247,6 +269,79 @@ pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
         repo.repair_inventory(previous)?;
     }
     Ok(report)
+}
+
+/// What the snapshot records for a file that has just been stored.
+fn entry_of(transfer: &Transfer, hash: ContentHash) -> FileEntry {
+    let Scanned { size, mtime, ref content } = transfer.scanned;
+    let (mode, attributes, link) = match content {
+        Content::File { mode, attributes } => {
+            let last = || transfer.previous.as_ref().map(|before| before.attributes.clone());
+            (Some(*mode), attributes.clone().or_else(last).unwrap_or_default(), None)
+        }
+        Content::Link { target } => (None, Attributes::default(), Some(target.clone())),
+    };
+    FileEntry { key: transfer.key.clone(), size, mtime, mode, hash, store: transfer.store, attributes, link }
+}
+
+/// Stores the large attribute values that this run's entries name and the last manifest did not. One that
+/// cannot be read any more is taken out again, in favour of the last value if there was one.
+fn store_attributes(
+    session: &Session,
+    files: &mut [FileEntry],
+    folders: &mut [FolderEntry],
+    previous: Option<&Manifest>,
+    warnings: &mut Vec<String>,
+    written: &mut Vec<(StoredFile, u64)>,
+) -> Result<()> {
+    let Session { repo, config, .. } = session;
+    // What the last manifest names is on the share already.
+    let mut known: HashSet<ContentHash> = previous
+        .into_iter()
+        .flat_map(refs::of_manifest)
+        .filter_map(|(_, file, _)| match file {
+            StoredFile::Object(hash) => Some(hash),
+            StoredFile::Current(..) => None,
+        })
+        .collect();
+    let before: BTreeMap<&FileKey, &Attributes> = previous
+        .into_iter()
+        .flat_map(|manifest| {
+            let files = manifest.files.iter().map(|file| (&file.key, &file.attributes));
+            files.chain(manifest.folders.iter().map(|folder| (&folder.key, &folder.attributes)))
+        })
+        .collect();
+    let files = files.iter_mut().map(|file| (&file.key, &mut file.attributes));
+    let folders = folders.iter_mut().map(|folder| (&folder.key, &mut folder.attributes));
+    for (key, attributes) in files.chain(folders) {
+        let missing: Vec<_> = attributes
+            .iter()
+            .filter_map(|(name, value)| match value {
+                Value::Object { hash, size } if !known.contains(hash) => Some((name.to_string(), *hash, *size)),
+                _ => None,
+            })
+            .collect();
+        for (name, hash, size) in missing {
+            session.interrupt.check()?;
+            let file = StoredFile::Object(hash);
+            if !repo.has(&file, size) {
+                let Some(source) = Source::find(&config.sources, &key.source) else { continue };
+                let value = read_attribute(&source.path.join(key.path.as_str()), &name);
+                let Some(bytes) = value.ok().flatten().filter(|bytes| ContentHash::from(blake3::hash(bytes)) == hash)
+                else {
+                    warnings.push(format!("the attribute {name} of {key} changed or cannot be read, keeping the last"));
+                    attributes.set(&name, before.get(key).and_then(|last| last.get(&name)).cloned());
+                    continue;
+                };
+                repo.put_bytes(hash, &bytes)
+                    .or_else(|_| repo.put_bytes(hash, &bytes))
+                    .map_err(|error| cannot_write(&error, "run the backup again"))?;
+                written.push((file, size));
+            }
+            known.insert(hash);
+        }
+    }
+    Ok(())
 }
 
 /// A snapshot must never name a file that is not on the share, so what this run wrote is looked at
@@ -390,12 +485,18 @@ impl Copier<'_> {
     ) -> Result<(ContentHash, bool), CopyError> {
         let repo = self.repo;
         let scanned = &transfer.scanned;
+        // The target was read by the scan and is all there is to a link.
+        if let Some(target) = scanned.target() {
+            return Ok((blake3::hash(target.as_bytes()).into(), false));
+        }
         let unchanged =
             || fs::metadata(path).is_ok_and(|m| m.len() == scanned.size && mtime_nanos(&m) == scanned.mtime);
         let complete = |copied: &Copied| copied.size == scanned.size && unchanged();
         let read = |count| on_bytes(Stage::Reading, count);
         let copying = |count| on_bytes(Stage::Copying, count);
         match transfer.store {
+            // Every link has a target, so none gets here.
+            Store::Link => Err(CopyError::Changed),
             Store::Object => {
                 let hash = hash_file(path, read).map_err(CopyError::Source)?;
                 // A twin of this file waits here, and then finds the content stored.

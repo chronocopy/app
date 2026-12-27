@@ -6,13 +6,13 @@ pub mod speedtest;
 use std::{
     collections::{BTreeSet, HashMap},
     fs::{self, File},
-    io::{self, ErrorKind, Write},
+    io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
@@ -86,14 +86,17 @@ impl Repo {
             )
         })?;
         let descriptor: Descriptor = toml::from_str(&text).with_context(|| format!("invalid {}", path.display()))?;
-        ensure!(
-            descriptor.format <= FORMAT,
-            Failure::new(
-                Code::Repository,
-                format!("this repository was created by {} in a newer format", descriptor.created_by),
-                "Update chronocopy.",
-            )
-        );
+        if descriptor.format != FORMAT {
+            let newer = descriptor.format > FORMAT;
+            let hint = if newer {
+                "Update chronocopy."
+            } else {
+                "Create a new repository in another folder with `chronocopy repo init`."
+            };
+            let age = if newer { "a newer" } else { "an older" };
+            let message = format!("this repository was created by {} in {age} format", descriptor.created_by);
+            bail!(Failure::new(Code::Repository, message, hint));
+        }
         Ok(Self { root: root.into() })
     }
 
@@ -147,21 +150,22 @@ impl Repo {
     }
 
     fn write(&self, target: &Path, bytes: &[u8]) -> Result<()> {
-        let attempt = || -> io::Result<()> {
-            let temporary = Temporary::create(&self.temporary())?;
-            (&temporary.file).write_all(bytes)?;
-            sys::sync(&temporary.file)?;
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            temporary.persist(target)?;
-            // Makes the rename durable where the share allows it; some servers refuse to sync a folder.
-            if let Some(parent) = target.parent() {
-                let _ = File::open(parent).and_then(|folder| folder.sync_all());
-            }
-            Ok(())
-        };
-        attempt().with_context(|| format!("cannot write {}", target.display()))
+        self.write_atomic(target, bytes).with_context(|| format!("cannot write {}", target.display()))
+    }
+
+    fn write_atomic(&self, target: &Path, bytes: &[u8]) -> io::Result<()> {
+        let temporary = Temporary::create(&self.temporary())?;
+        (&temporary.file).write_all(bytes)?;
+        sys::sync(&temporary.file)?;
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        temporary.persist(target)?;
+        // Makes the rename durable where the share allows it; some servers refuse to sync a folder.
+        if let Some(parent) = target.parent() {
+            let _ = File::open(parent).and_then(|folder| folder.sync_all());
+        }
+        Ok(())
     }
 
     pub fn path_of(&self, file: &StoredFile) -> PathBuf {
@@ -188,7 +192,26 @@ impl Repo {
         on_copied: &dyn Fn(u64),
         accept: impl FnOnce(&Copied) -> bool,
     ) -> Result<Copied, CopyError> {
-        copy_atomic(source, &self.temporary(), &self.path_of(file), mtime, None, on_copied, accept)
+        let target = self.path_of(file);
+        copy_atomic(source, &self.temporary(), &target, mtime, None, on_copied, |copied, _| accept(copied))
+    }
+
+    /// Stores a value that is held in memory, such as a large extended attribute, under its hash.
+    pub fn put_bytes(&self, hash: ContentHash, bytes: &[u8]) -> io::Result<()> {
+        if ContentHash::from(blake3::hash(bytes)) != hash {
+            return Err(io::Error::new(ErrorKind::InvalidInput, "the content does not have the hash it is stored as"));
+        }
+        self.write_atomic(&self.path_of(&StoredFile::Object(hash)), bytes)
+    }
+
+    /// The content of an object of `size` bytes, checked against its hash.
+    pub fn read_object(&self, hash: ContentHash, size: u64) -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        File::open(self.path_of(&StoredFile::Object(hash)))?.take(size.saturating_add(1)).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != size || ContentHash::from(blake3::hash(&bytes)) != hash {
+            return Err(io::Error::new(ErrorKind::InvalidData, "the stored copy is damaged, run `chronocopy check`"));
+        }
+        Ok(bytes)
     }
 
     /// Whether the current copy is still the one written for a file of this size and time. An
@@ -523,7 +546,7 @@ mod tests {
         let host = HostName::parse("h").unwrap();
         let entry = |n: u32| {
             let text = format!(
-                r#"{{"source":"docs","path":"f{n}.txt","size":1,"mtime":0,"hash":"{}","store":"object"}}"#,
+                r#"{{"source":"docs","path":"f{n}.txt","size":1,"mtime":0,"hash":"{}","store":"object","attributes":{{}}}}"#,
                 blake3::hash(&n.to_le_bytes()).to_hex()
             );
             serde_json::from_str(&text).unwrap()

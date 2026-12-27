@@ -11,7 +11,7 @@ use super::{Count, maintenance, report, session::Session};
 use crate::domain::{
     failure::{Code, Failure},
     manifest::Manifest,
-    refs::StoredFile,
+    refs::{self, StoredFile},
     retention,
     types::{FileKey, SnapshotId, Store},
 };
@@ -73,7 +73,7 @@ pub fn run(session: &Session, options: Options) -> Result<CompressReport> {
 
     // Only what the removed snapshots named is looked at; other leftovers are `cleanup --sweep`'s business.
     let live = maintenance::live(&hosts);
-    let named = removed.iter().flat_map(Manifest::stored).map(|entry| StoredFile::of(&config.host, entry)).collect();
+    let named = removed.iter().flat_map(refs::of_manifest).map(|(_, file, _)| file).collect();
     let stored = maintenance::find_dropped(repo, named, &live)?;
     // Also keeps a file that is live under another case or Unicode form of its name.
     let doomed = maintenance::unreferenced(&stored, &live);
@@ -91,8 +91,11 @@ pub fn run(session: &Session, options: Options) -> Result<CompressReport> {
         .iter()
         .flat_map(Manifest::stored)
         .filter(|entry| !held.contains(&(&entry.key, entry.hash)))
-        .filter(|entry| entry.store == Store::Object || going.contains(&StoredFile::of(&config.host, entry)))
-        .map(|entry| (&entry.key, (entry.store == Store::Object).then_some(entry.hash)))
+        .filter(|entry| {
+            entry.store != Store::Current
+                || StoredFile::content(&config.host, entry).is_some_and(|file| going.contains(&file))
+        })
+        .map(|entry| (&entry.key, (entry.store != Store::Current).then_some(entry.hash)))
         .collect();
 
     let report = CompressReport {

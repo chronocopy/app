@@ -3,13 +3,18 @@
 use std::{
     fs::{self, File},
     io::{self, ErrorKind, Read, Write},
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use xattr::FileExt;
+
 use crate::{
-    domain::types::{ContentHash, FileMode},
+    domain::{
+        attributes::{self, Attributes, Value},
+        types::{ContentHash, FileMode},
+    },
     infra::sys,
 };
 
@@ -70,8 +75,68 @@ pub fn system_time(nanos: i64) -> SystemTime {
     if nanos >= 0 { UNIX_EPOCH + offset } else { UNIX_EPOCH - offset }
 }
 
+/// The extended attributes of `path` itself, never of what a link points to. A file system that has none is
+/// not an error.
+pub fn read_attributes(path: &Path) -> io::Result<Attributes> {
+    let names = match xattr::list(path) {
+        // Two numbers on macOS, one on Linux, so they cannot be two patterns.
+        Err(error) if error.raw_os_error().is_some_and(|code| [libc::ENOTSUP, libc::EOPNOTSUPP].contains(&code)) => {
+            return Ok(Attributes::default());
+        }
+        names => names?,
+    };
+    names
+        .filter_map(|name| name.into_string().ok())
+        .filter(|name| attributes::is_recorded(name))
+        // One that is gone again by now is simply not there.
+        .filter_map(|name| read_attribute(path, &name).map(|value| value.map(|v| (name, Value::of(v)))).transpose())
+        .collect::<io::Result<Vec<_>>>()
+        .map(|values| values.into_iter().collect())
+}
+
+pub fn read_attribute(path: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
+    match xattr::get(path, name)? {
+        // macOS hands this one out in parts, and the first part would pass for the whole.
+        Some(_) if name == "com.apple.ResourceFork" => fs::read(path.join("..namedfork/rsrc")).map(Some),
+        value => Ok(value),
+    }
+}
+
+/// Sets attributes on an open file. Returns what could not be set.
+pub fn set_attributes(file: &File, values: &[(String, Vec<u8>)]) -> Vec<String> {
+    values
+        .iter()
+        .filter_map(|(name, value)| {
+            let error = file.set_xattr(name, value).err()?;
+            Some(format!("cannot set the attribute {name}: {error}"))
+        })
+        .collect()
+}
+
+/// Like `set_attributes` for a folder. With `keep`, one that the folder has already stays as it is.
+pub fn set_folder_attributes(folder: &Path, values: &[(String, Vec<u8>)], keep: bool) -> Vec<String> {
+    values
+        .iter()
+        .filter(|(name, _)| !(keep && matches!(xattr::get(folder, name), Ok(Some(_)))))
+        .filter_map(|(name, value)| {
+            let error = xattr::set(folder, name, value).err()?;
+            Some(format!("cannot set the attribute {name}: {error}"))
+        })
+        .collect()
+}
+
+/// Makes a link to `target` under another name first, so that what is at `path` is replaced whole.
+pub fn link_atomic(target: &str, temporary: &Path, path: &Path) -> io::Result<()> {
+    symlink(target, temporary)?;
+    let removal = Removal(Some(temporary.into()));
+    fs::rename(temporary, path)?;
+    removal.disarm();
+    Ok(())
+}
+
 /// Copies `source` into `target`, hashing on the way. `accept` sees the result before anything is
-/// renamed into place, so a half-written or unwanted file never appears under `target`.
+/// renamed into place, so a half-written or unwanted file never appears under `target`. It also gets the
+/// complete file, still under its temporary name, to add to it.
 pub fn copy_atomic(
     source: &Path,
     temporary: &Path,
@@ -79,7 +144,7 @@ pub fn copy_atomic(
     mtime: i64,
     mode: Option<FileMode>,
     on_copied: &dyn Fn(u64),
-    accept: impl FnOnce(&Copied) -> bool,
+    accept: impl FnOnce(&Copied, &File) -> bool,
 ) -> Result<Copied, CopyError> {
     use CopyError::{Changed, Destination, Source};
 
@@ -101,7 +166,7 @@ pub fn copy_atomic(
         Ok(())
     })?;
     let copied = Copied { hash: hasher.finalize().into(), size };
-    if !accept(&copied) {
+    if !accept(&copied, &guard.file) {
         return Err(Changed);
     }
     sys::sync(&guard.file).map_err(Destination)?;
@@ -147,6 +212,13 @@ impl Temporary {
 /// Deletes the file at its path when dropped.
 pub struct Removal(Option<PathBuf>);
 
+impl Removal {
+    /// Keeps the file after all.
+    fn disarm(mut self) {
+        self.0 = None;
+    }
+}
+
 impl Drop for Removal {
     fn drop(&mut self) {
         if let Some(path) = &self.0 {
@@ -172,7 +244,7 @@ mod tests {
         let (source, temporary, target) =
             (folder.path().join("source"), folder.path().join("temporary"), folder.path().join("out/target"));
         fs::write(&source, "content").unwrap();
-        let result = copy_atomic(&source, &temporary, &target, MTIME, None, &|_| {}, |_| false);
+        let result = copy_atomic(&source, &temporary, &target, MTIME, None, &|_| {}, |_, _| false);
         assert!(matches!(result, Err(CopyError::Changed)), "{result:?}");
         assert!(!target.exists() && !temporary.exists());
     }
@@ -181,7 +253,7 @@ mod tests {
     fn a_missing_source_is_the_sources_fault() {
         let folder = tempfile::tempdir().unwrap();
         let (temporary, target) = (folder.path().join("temporary"), folder.path().join("target"));
-        let result = copy_atomic(&folder.path().join("nope"), &temporary, &target, MTIME, None, &|_| {}, |_| true);
+        let result = copy_atomic(&folder.path().join("nope"), &temporary, &target, MTIME, None, &|_| {}, |_, _| true);
         assert!(matches!(result, Err(CopyError::Source(_))), "{result:?}");
         assert!(!target.exists() && !temporary.exists());
     }
@@ -195,8 +267,8 @@ mod tests {
         fs::write(&target, "old and much longer").unwrap();
         let counted = std::cell::Cell::new(0);
         let on_copied = |bytes| counted.set(counted.get() + bytes);
-        let copied =
-            copy_atomic(&source, &temporary, &target, MTIME, Some(0o640.into()), &on_copied, |_| true).unwrap();
+        let mode = Some(0o640.into());
+        let copied = copy_atomic(&source, &temporary, &target, MTIME, mode, &on_copied, |_, _| true).unwrap();
 
         assert_eq!(fs::read_to_string(&target).unwrap(), "new");
         assert_eq!((copied.size, counted.get()), (3, 3));

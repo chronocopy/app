@@ -6,8 +6,20 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Breaking change
+
+- **The repository format is now 2. Repositories and snapshots made by earlier versions cannot be opened**,
+  and their history cannot be read with this version. Create a new repository in another folder with
+  `chronocopy repo init` and back up again. The old one is left as it is. Every Mac that shares a repository
+  needs this version.
+
 ### Added
 
+- Extended attributes, such as Finder tags, comments, custom icons and resource forks, are backed up and
+  restored, for files and folders. A change of them alone is recorded without copying the file again
+  (`attributes_changed` in `--json`).
+- Symbolic links are backed up and restored as links, and are never followed (`link_target` in `--json`).
+- Empty folders are backed up and restored (`folders` in the `--json` of `restore`).
 - `check --repair` copies missing and damaged stored files to the NAS again from the files on this Mac that
   still have the same content, and reports them as repaired (`repaired` in `--json`). Nothing is deleted, so
   a damaged file no longer has to be removed by hand before `backup --rehash`.

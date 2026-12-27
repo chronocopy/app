@@ -56,7 +56,7 @@ pub fn run(config: &Config, level: Option<usize>) -> EvaluateReport {
                 .map(|(key, scanned)| FileChange {
                     path: key.path.clone(),
                     size: scanned.size,
-                    store: config.large.store_for(&key.path, scanned.size),
+                    store: scanned.store(&key.path, &config.large),
                 })
                 .collect();
             let total = files.iter().map(|file| file.size).collect();

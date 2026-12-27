@@ -69,7 +69,7 @@ impl<'a> History<'a> {
         }
         let newest_current = versions.iter().position(|v| v.entry.store == Store::Current);
         for (i, version) in versions.iter_mut().enumerate() {
-            version.restorable = version.entry.store == Store::Object || Some(i) == newest_current;
+            version.restorable = version.entry.store != Store::Current || Some(i) == newest_current;
         }
         versions
     }
@@ -123,6 +123,8 @@ mod tests {
             mode: None,
             hash: blake3::hash(content.as_bytes()).into(),
             store,
+            attributes: Default::default(),
+            link: None,
         };
         let mut id = SnapshotId::at(Utc::now());
         states

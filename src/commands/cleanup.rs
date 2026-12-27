@@ -11,9 +11,7 @@ use serde::Serialize;
 use super::{Count, maintenance, report, session::Session};
 use crate::domain::{
     failure::{Code, Failure},
-    manifest::Manifest,
-    refs::StoredFile,
-    retention,
+    refs, retention,
     types::{FileKey, SnapshotId},
 };
 
@@ -56,8 +54,7 @@ pub fn run(session: &Session, options: Options) -> Result<CleanupReport> {
     let (dropped, kept): (Vec<_>, Vec<_>) =
         std::mem::take(&mut mine.snapshots).into_iter().partition(|manifest| removed.contains(&manifest.id));
     mine.snapshots = kept;
-    let mut named: BTreeSet<_> =
-        dropped.iter().flat_map(Manifest::stored).map(|entry| StoredFile::of(&config.host, entry)).collect();
+    let mut named: BTreeSet<_> = dropped.iter().flat_map(refs::of_manifest).map(|(_, file, _)| file).collect();
 
     let mut expired = BTreeSet::new();
     let edited = mine.edit(|manifest| {
@@ -65,7 +62,7 @@ pub fn run(session: &Session, options: Options) -> Result<CleanupReport> {
             let old = retention::tombstone_expired(tombstone, options.now, days);
             if old {
                 expired.insert(tombstone.file.key.clone());
-                named.insert(StoredFile::of(&config.host, &tombstone.file));
+                named.extend(refs::of_entry(&config.host, &tombstone.file).map(|(file, _)| file));
             }
             !old
         });

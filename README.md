@@ -535,8 +535,11 @@ name in its config file.
 
 ## What is and is not backed up
 
-For every regular file, chronocopy saves its content, name, modification time and permissions, which
-means that your scripts are still executable after you restore them. Your include and exclude patterns,
+For every regular file, chronocopy saves its content, name, modification time, permissions and extended
+attributes, which means that your scripts are still executable after you restore them, and that Finder tags,
+comments, custom icons and resource forks come back with their files. It also saves symbolic links, as links:
+it records where each one points and never follows it. Empty folders and the extended attributes of folders
+are kept too. Your include and exclude patterns,
 and [`.gitignore` files](#skipping-what-git-ignores) where you ask for them, decide which files those
 are. A file that you stop backing up in this way is not treated as deleted, and it stays in the older
 snapshots.
@@ -545,9 +548,11 @@ There are, however, a few things that are **not** backed up, and you should know
 rely on the tool:
 
 - The owner and group of a file, the setuid, setgid and sticky bits, and the permissions of folders.
-- The extras that are specific to macOS, namely extended attributes, Finder tags, access control lists
-  and resource forks.
-- Symbolic links and empty folders.
+- Access control lists and file flags, such as "locked" or "hidden".
+- The modification times of folders and of symbolic links.
+- The attributes that macOS keeps for itself: `com.apple.provenance`, `com.apple.macl` and
+  `com.apple.lastuseddate#PS`. The attributes of symbolic links and of a source folder itself are not kept
+  either.
 - Files whose names are not valid UTF-8, although you will receive a warning when chronocopy comes
   across one of these.
 
@@ -556,7 +561,10 @@ warning** and keeps its last backup as it was. It never interprets such a situat
 deleted everything inside the folder.
 
 To decide whether a file has changed, chronocopy compares its size and modification time with those of
-the previous backup. If you would prefer it to read every file again, use `backup --rehash`. It is also
+the previous backup. Extended attributes are read at every backup, because adding a Finder tag changes
+neither, and a change of them alone is recorded without copying the file again. An empty folder or a folder's
+attributes come back with a restore of the snapshot that holds them, but not with `restore --version` or
+`restore --deleted`. If you would prefer it to read every file again, use `backup --rehash`. It is also
 a good idea to run `chronocopy check` from time to time, which reads the files stored on the NAS and
 reports any damage, or `check --quick` if you only want to confirm that they are all there and have the
 right size.

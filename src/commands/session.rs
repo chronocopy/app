@@ -91,8 +91,14 @@ impl Session {
         let sources = &self.config.sources;
         let scan = scan::scan(sources, previous, &avoid);
         let configured = sources.iter().map(|source| source.name.clone()).collect();
-        let inputs =
-            Inputs { previous, scanned: &scan.files, configured: &configured, large: &self.config.large, rehash };
+        let inputs = Inputs {
+            previous,
+            scanned: &scan.files,
+            folders: &scan.folders,
+            configured: &configured,
+            large: &self.config.large,
+            rehash,
+        };
         let plan = plan::plan(inputs, |key| scan.absence(sources, key));
         (scan, plan)
     }

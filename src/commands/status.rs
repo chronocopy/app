@@ -90,12 +90,13 @@ pub fn run(session: &Session, now: DateTime<Utc>, max_age: Option<Duration>) -> 
     let mine = repo.manifests(&config.host, config.jobs)?;
     let mut others = LiveSet::default();
     for host in repo.hosts()?.into_iter().filter(|host| host != &config.host) {
-        repo.manifests(&host, config.jobs)?.iter().for_each(|m| others.add(m, m.stored()));
+        repo.manifests(&host, config.jobs)?.iter().for_each(|m| others.add_manifest(m));
     }
     let mut latest = LiveSet::default();
     let mut deleted = LiveSet::default();
     if let Some(manifest) = mine.last() {
         latest.add(manifest, &manifest.files);
+        latest.add_folders(manifest);
         deleted.add(manifest, manifest.deleted.iter().map(|t| &t.file));
     }
     let all = LiveSet::of(&mine);

@@ -159,6 +159,13 @@ impl Rules {
         self.exclude.is_dir_match(dir) || self.ignored(dir, true, ignores)
     }
 
+    /// Whether a folder is recorded for its own sake, when it is empty or has attributes.
+    pub fn selects_folder(&self, dir: &str, ignores: &Ignores) -> bool {
+        !self.exclude.matches_dir(dir)
+            && self.include.as_ref().is_none_or(|globs| globs.matches_dir(dir))
+            && !parents(dir).chain([dir]).any(|folder| self.ignored(folder, true, ignores))
+    }
+
     pub fn selects(&self, file: &str, ignores: &Ignores) -> bool {
         !self.exclude.matches_path(file)
             && self.include.as_ref().is_none_or(|globs| globs.matches_path(file))

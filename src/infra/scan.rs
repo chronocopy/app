@@ -1,7 +1,7 @@
 //! Walking the source folders. Only metadata is read here, never content.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::ErrorKind,
     os::unix::fs::PermissionsExt,
@@ -12,17 +12,24 @@ use walkdir::WalkDir;
 
 use crate::{
     domain::{
+        attributes::Attributes,
         manifest::Manifest,
         pattern::{self, Ignores},
-        plan::{Absence, Scanned},
+        plan::{Absence, Content, Scanned},
         types::{FileKey, RelPath, SourceName},
     },
-    infra::{config::Source, files::mtime_nanos},
+    infra::{
+        config::Source,
+        files::{mtime_nanos, read_attributes},
+    },
 };
 
 #[derive(Debug, Default)]
 pub struct Scan {
+    /// The files and symbolic links.
     pub files: BTreeMap<FileKey, Scanned>,
+    /// The folders to record: those with nothing backed up below them, or with attributes.
+    pub folders: BTreeMap<FileKey, Option<Attributes>>,
     /// Sources that could not be scanned, with the reason. Their last state is carried forward.
     pub skipped: BTreeMap<SourceName, String>,
     /// Paths below a source that could not be looked at.
@@ -38,7 +45,10 @@ pub fn scan(sources: &[Source], previous: Option<&Manifest>, avoid: &[&Path]) ->
     let avoid: Vec<PathBuf> = avoid.iter().map(|path| fs::canonicalize(path).unwrap_or_else(|_| path.into())).collect();
     let mut scan = Scan::default();
     for source in sources {
-        let had_files = previous.is_some_and(|m| m.files.iter().any(|f| f.key.source == source.name));
+        let had_files = previous.is_some_and(|m| {
+            let mut keys = m.files.iter().map(|f| &f.key).chain(m.folders.iter().map(|f| &f.key));
+            keys.any(|key| key.source == source.name)
+        });
         match fs::read_dir(&source.path).map(|mut entries| entries.next().is_none()) {
             Ok(true) if had_files => scan.skip(source, "is empty, but it had files at the last backup"),
             Ok(_) => scan.walk(source, &avoid),
@@ -72,8 +82,11 @@ pub fn would_back_up(source: &Source, path: &str) -> bool {
             load_ignore(&mut ignores, &source.path, folder, &mut Vec::new());
         }
     }
-    source.rules.selects(path, &ignores)
-        && fs::symlink_metadata(source.path.join(path)).is_ok_and(|metadata| metadata.is_file())
+    match fs::symlink_metadata(source.path.join(path)) {
+        Ok(metadata) if metadata.is_dir() => source.rules.selects_folder(path, &ignores),
+        Ok(metadata) => (metadata.is_file() || metadata.is_symlink()) && source.rules.selects(path, &ignores),
+        Err(_) => false,
+    }
 }
 
 impl Scan {
@@ -92,6 +105,7 @@ impl Scan {
         if obeys {
             load_ignore(&mut ignores, &root, "", &mut self.warnings);
         }
+        let mut folders = Vec::new();
         let mut entries = WalkDir::new(&root).min_depth(1).into_iter();
         while let Some(entry) = entries.next() {
             let entry = match entry {
@@ -111,13 +125,21 @@ impl Scan {
                     || path.as_deref().is_some_and(|path| source.rules.prunes(path, &ignores))
                 {
                     entries.skip_current_dir();
-                } else if let Some(path) = path.filter(|_| obeys) {
-                    load_ignore(&mut ignores, &root, &path, &mut self.warnings);
+                } else if let Some(path) = path {
+                    if obeys {
+                        load_ignore(&mut ignores, &root, &path, &mut self.warnings);
+                    }
+                    if source.rules.selects_folder(&path, &ignores)
+                        && let Ok(relative) = RelPath::parse(&path)
+                    {
+                        let attributes = self.attributes(entry.path());
+                        folders.push((FileKey::new(source.name.clone(), relative), attributes));
+                    }
                 }
                 continue;
             }
-            // Symlinks and special files are not backed up.
-            if !entry.file_type().is_file() {
+            // Special files, such as sockets, are not backed up.
+            if !entry.file_type().is_file() && !entry.file_type().is_symlink() {
                 continue;
             }
             let Some(path) = relative(entry.path()) else {
@@ -130,8 +152,28 @@ impl Scan {
             let key = RelPath::parse(&path).map(|path| FileKey::new(source.name.clone(), path));
             match (key, fs::symlink_metadata(entry.path())) {
                 (Ok(key), Ok(metadata)) => {
-                    let mode = metadata.permissions().mode().into();
-                    let scanned = Scanned { size: metadata.len(), mtime: mtime_nanos(&metadata), mode };
+                    let mtime = mtime_nanos(&metadata);
+                    let scanned = if metadata.is_symlink() {
+                        match fs::read_link(entry.path()).map(|target| target.into_os_string().into_string()) {
+                            Ok(Ok(target)) => {
+                                Scanned { size: target.len() as u64, mtime, content: Content::Link { target } }
+                            }
+                            failed => {
+                                let why = match failed {
+                                    Err(error) => error.to_string(),
+                                    Ok(_) => "its target is not UTF-8".into(),
+                                };
+                                self.warnings.push(format!("skipped the link {key}: {why}"));
+                                // Its last backup is kept, and it does not count as deleted.
+                                self.unreadable.push((key.source, path));
+                                continue;
+                            }
+                        }
+                    } else {
+                        let mode = metadata.permissions().mode().into();
+                        let attributes = self.attributes(entry.path());
+                        Scanned { size: metadata.len(), mtime, content: Content::File { mode, attributes } }
+                    };
                     self.files.insert(key, scanned);
                 }
                 (Ok(key), Err(error)) => {
@@ -142,6 +184,28 @@ impl Scan {
             }
         }
         self.ignores.insert(source.name.clone(), ignores);
+
+        // A restore makes the folders above a file anyway.
+        let occupied: BTreeSet<&str> = self
+            .files
+            .keys()
+            .filter(|key| key.source == source.name)
+            .flat_map(|key| pattern::parents(key.path.as_str()))
+            .collect();
+        folders.retain(|(key, attributes)| {
+            !occupied.contains(key.path.as_str()) || attributes.as_ref().is_some_and(|a| !a.is_empty())
+        });
+        self.folders.extend(folders);
+    }
+
+    /// `None`, with a warning, if they cannot be read.
+    fn attributes(&mut self, path: &Path) -> Option<Attributes> {
+        read_attributes(path)
+            .map_err(|error| {
+                let path = path.display();
+                self.warnings.push(format!("cannot read the attributes of {path}, keeping the last ones: {error}"));
+            })
+            .ok()
     }
 
     /// Why `key`, known from the last backup, was not found. Its source must be configured.
@@ -158,7 +222,9 @@ impl Scan {
         let ignores = self.ignores.get(&key.source).unwrap_or(&none);
         match fs::symlink_metadata(source.path.join(path)) {
             // Selected but not found under this name: renamed in case only.
-            Ok(metadata) if metadata.is_file() && source.rules.selects(path, ignores) => Absence::Deleted,
+            Ok(metadata) if (metadata.is_file() || metadata.is_symlink()) && source.rules.selects(path, ignores) => {
+                Absence::Deleted
+            }
             Ok(metadata) if metadata.is_dir() => Absence::Deleted,
             Ok(_) => Absence::Excluded,
             Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Absence::Deleted,

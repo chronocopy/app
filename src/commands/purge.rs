@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use super::{Count, maintenance, report, session::Session};
 use crate::{
-    domain::{manifest::Manifest, pattern::Selector, refs::StoredFile, types::FileKey},
+    domain::{manifest::Manifest, pattern::Selector, refs, types::FileKey},
     infra::{config::Source, scan::would_back_up},
 };
 
@@ -47,15 +47,20 @@ pub fn run(
     for manifest in mine.manifests() {
         for entry in manifest.stored().filter(|entry| selector.selects(&entry.key)) {
             files.insert(entry.key.clone());
-            matched.insert(StoredFile::of(&config.host, entry));
+            matched.extend(refs::of_entry(&config.host, entry).map(|(file, _)| file));
+        }
+        for folder in manifest.folders.iter().filter(|folder| selector.selects(&folder.key)) {
+            files.insert(folder.key.clone());
+            matched.extend(refs::of_folder(folder).map(|(file, _)| file));
         }
     }
-    let unmatched = selector.unmatched(mine.manifests().flat_map(Manifest::stored).map(|entry| &entry.key));
+    let unmatched = selector.unmatched(mine.manifests().flat_map(keys));
     let snapshots_touched =
-        mine.snapshots.iter().filter(|manifest| manifest.stored().any(|entry| selector.selects(&entry.key))).count();
+        mine.snapshots.iter().filter(|manifest| keys(manifest).any(|key| selector.selects(key))).count();
     let edited = mine.edit(|manifest| {
         manifest.files.retain(|entry| !selector.selects(&entry.key));
         manifest.deleted.retain(|tombstone| !selector.selects(&tombstone.file.key));
+        manifest.folders.retain(|folder| !selector.selects(&folder.key));
     });
 
     // Only what the matched entries named is looked at; other leftovers are `cleanup --sweep`'s business.
@@ -82,6 +87,11 @@ pub fn run(
         maintenance::remove(repo, &doomed, session.config.jobs)?;
     }
     Ok(report)
+}
+
+/// Every file and folder that a manifest names.
+fn keys(manifest: &Manifest) -> impl Iterator<Item = &FileKey> {
+    manifest.stored().map(|entry| &entry.key).chain(manifest.folders.iter().map(|folder| &folder.key))
 }
 
 fn still_backed_up(session: &Session, files: &BTreeSet<FileKey>) -> Vec<String> {
