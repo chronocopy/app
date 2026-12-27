@@ -79,7 +79,8 @@ pub fn system_time(nanos: i64) -> SystemTime {
 /// not an error.
 pub fn read_attributes(path: &Path) -> io::Result<Attributes> {
     let names = match xattr::list(path) {
-        Err(error) if matches!(error.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP)) => {
+        // Two numbers on macOS, one on Linux, so they cannot be two patterns.
+        Err(error) if error.raw_os_error().is_some_and(|code| [libc::ENOTSUP, libc::EOPNOTSUPP].contains(&code)) => {
             return Ok(Attributes::default());
         }
         names => names?,
