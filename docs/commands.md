@@ -13,7 +13,7 @@ Commands:
   backup       Copy new and changed files, and write a snapshot
   diff         Show what the next backup would copy, without changing anything
   status       Compare local sizes with what is on the NAS
-  check        Re-hash the stored files and report missing or damaged ones
+  check        Re-hash the stored files and report, or repair, missing or damaged ones
   cleanup      Delete history older than the retention period
   compress     Keep only the last snapshot of each older day
   purge        Remove matching files from every snapshot of this host
@@ -144,7 +144,7 @@ Options:
 ## `chronocopy check`
 
 ```text
-Re-hash the stored files and report missing or damaged ones
+Re-hash the stored files and report, or repair, missing or damaged ones
 
 Usage: chronocopy check [OPTIONS]
 
@@ -158,11 +158,17 @@ Options:
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
-      --no-progress
-          Do not show the percentage and each file on stderr while it runs
+      --repair
+          Copy missing and damaged files again from those on this Mac that still have the same content
+
+      --break-lock
+          Clear a lock left by a crashed run; look at `chronocopy ps` first
 
       --json
           Print the result as one JSON document on stdout
+
+      --no-progress
+          Do not show the percentage and each file on stderr while it runs
 
   -h, --help
           Print help

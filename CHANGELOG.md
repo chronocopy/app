@@ -6,6 +6,12 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `check --repair` copies missing and damaged stored files to the NAS again from the files on this Mac that
+  still have the same content, and reports them as repaired (`repaired` in `--json`). Nothing is deleted, so
+  a damaged file no longer has to be removed by hand before `backup --rehash`.
+
 ## [1.3.1] - 2026-12-25
 
 ### Added

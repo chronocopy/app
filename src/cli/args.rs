@@ -94,11 +94,16 @@ pub enum Command {
         #[arg(long, value_name = "DURATION", value_parser = duration::parse, help = MAX_AGE)]
         max_age: Option<Duration>,
     },
-    /// Re-hash the stored files and report missing or damaged ones
+    /// Re-hash the stored files and report, or repair, missing or damaged ones
     Check {
         /// Only check that each file exists with the right size
         #[arg(long)]
         quick: bool,
+        /// Copy missing and damaged files again from those on this Mac that still have the same content
+        #[arg(long)]
+        repair: bool,
+        #[arg(long, requires = "repair", help = BREAK_LOCK)]
+        break_lock: bool,
         #[arg(long, help = NO_PROGRESS)]
         no_progress: bool,
     },

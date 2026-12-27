@@ -252,7 +252,8 @@ impl Text for StatusReport {
 impl Text for CheckReport {
     fn text(&self) -> String {
         let mut out = String::new();
-        for (label, problems) in [("MISSING", &self.missing), ("DAMAGED", &self.damaged)] {
+        let lists = [("REPAIRED", &self.repaired), ("MISSING", &self.missing), ("DAMAGED", &self.damaged)];
+        for (label, problems) in lists {
             for problem in problems {
                 line!(out, "{label}  {}", problem.stored);
                 for user in &problem.used_by {
@@ -265,7 +266,10 @@ impl Text for CheckReport {
         }
         let how = if self.quick { "existence and size" } else { "content" };
         let bad = self.missing.len() + self.damaged.len() + self.unreadable.len();
-        let verdict = if bad == 0 { "all good".into() } else { format!("{bad} problems") };
+        let mut verdict = if bad == 0 { "all good".into() } else { format!("{bad} problems") };
+        if !self.repaired.is_empty() {
+            verdict = format!("{} repaired, {verdict}", number(self.repaired.len() as u64));
+        }
         let checked = self.checked;
         let manifests = self.manifests;
         line!(

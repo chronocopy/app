@@ -2,7 +2,12 @@
 
 mod support;
 
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::{
+    fs::{self, File},
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    time::SystemTime,
+};
 
 use chronocopy::domain::types::HostName;
 use support::Env;
@@ -486,6 +491,108 @@ fn rehash_replaces_a_deleted_bad_file() {
     env.run(&["check"]).exits(3);
     env.run(&["backup", "--rehash"]).exits(0);
     env.run(&["check"]).exits(0);
+}
+
+/// The file in `objects/` that holds `content`.
+fn object(env: &Env, content: &str) -> PathBuf {
+    let hex = blake3::hash(content.as_bytes()).to_hex().to_string();
+    env.repo().join("objects").join(&hex[..2]).join(&hex[2..4]).join(hex)
+}
+
+#[test]
+fn repair_writes_damaged_and_missing_files_again() {
+    for quick in [false, true] {
+        let env = Env::new();
+        env.configure(SMALL_LIMIT);
+        env.write("docs/a.txt", "small");
+        env.write("docs/big.bin", "a large file here");
+        env.write("docs/rot.bin", "another large file");
+        env.run(&["backup"]).exits(0);
+
+        let current = env.repo().join("current/testmac/docs");
+        fs::write(object(&env, "small"), "damaged").unwrap();
+        fs::remove_file(current.join("big.bin")).unwrap();
+        // Older than the snapshot, so it is damage and not the copy of an interrupted backup.
+        fs::write(current.join("rot.bin"), "rotten").unwrap();
+        File::options()
+            .write(true)
+            .open(current.join("rot.bin"))
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH)
+            .unwrap();
+
+        let mode: &[&str] = if quick { &["--quick"] } else { &[] };
+        let check = env.run(&[&["--json", "check", "--repair"], mode].concat()).exits(0).json();
+        assert_eq!(check["repaired"].as_array().unwrap().len(), 3, "{check}");
+        assert!(check["missing"].as_array().unwrap().is_empty() && check["damaged"].as_array().unwrap().is_empty());
+        assert_eq!(fs::read_to_string(object(&env, "small")).unwrap(), "small");
+        assert_eq!(fs::read_to_string(current.join("big.bin")).unwrap(), "a large file here");
+        assert_eq!(fs::read_to_string(current.join("rot.bin")).unwrap(), "another large file");
+        assert_eq!((env.count("tmp"), env.count("locks")), (0, 0));
+        env.run(&["check"]).exits(0);
+
+        fs::remove_file(object(&env, "small")).unwrap();
+        let text = env.run(&["check", "--repair"]).exits(0).out;
+        assert!(text.contains("REPAIRED  objects/") && text.contains("used by testmac: docs/a.txt"), "{text}");
+        assert!(text.contains("1 repaired, all good"), "{text}");
+    }
+}
+
+#[test]
+fn repair_only_uses_a_file_that_is_still_backed_up_and_unchanged() {
+    let env = Env::new();
+    env.write("docs/changed.txt", "small");
+    env.write("docs/gone.txt", "going");
+    env.write("dev/excluded.txt", "tiny");
+    env.run(&["backup"]).exits(0);
+    for content in ["small", "going", "tiny"] {
+        fs::write(object(&env, content), "damaged").unwrap();
+    }
+    // The same size as before, so only the hash tells.
+    env.write("docs/changed.txt", "other");
+    env.remove("docs/gone.txt");
+    let config = env.read("config.toml").replace(r#"["node_modules"]"#, r#"["node_modules", "excluded.txt"]"#);
+    env.write("config.toml", &config);
+
+    let check = env.run(&["--json", "check", "--repair"]).exits(3).json();
+    assert_eq!(check["damaged"].as_array().unwrap().len(), 3, "{check}");
+    assert!(check["repaired"].as_array().unwrap().is_empty(), "{check}");
+    for content in ["small", "going", "tiny"] {
+        assert_eq!(fs::read_to_string(object(&env, content)).unwrap(), "damaged");
+    }
+}
+
+#[test]
+fn another_macs_large_file_is_repaired_on_that_mac() {
+    let env = Env::new();
+    env.configure_as("other", SMALL_LIMIT);
+    env.write("docs/big.bin", "a large file here");
+    env.run(&["backup"]).exits(0);
+    fs::remove_file(env.repo().join("current/other/docs/big.bin")).unwrap();
+
+    env.configure(SMALL_LIMIT);
+    let check = env.run(&["--json", "check", "--repair"]).exits(3).json();
+    assert_eq!(check["missing"][0]["used_by"][0], "other: docs/big.bin");
+    let warning = check["warnings"][0].as_str().unwrap();
+    assert!(warning.ends_with("`chronocopy check --repair` on other"), "{warning}");
+
+    env.configure_as("other", SMALL_LIMIT);
+    env.run(&["check", "--repair"]).exits(0);
+}
+
+#[test]
+fn only_a_repair_takes_a_lock() {
+    let env = Env::new();
+    env.write("docs/a.txt", "small");
+    env.run(&["backup"]).exits(0);
+    let session = env.session();
+    let _cleanup = session.repo.lock_for_maintenance(&HostName::parse("othermac").unwrap(), false).unwrap();
+
+    env.run(&["check"]).exits(0);
+    let locked = env.run_json(&["check", "--repair"]).exits(1).json();
+    assert!(locked["hint"].as_str().unwrap().contains("--break-lock"), "{locked}");
+    env.run(&["check", "--break-lock"]).exits(1);
+    env.run(&["check", "--repair", "--break-lock"]).exits(0);
 }
 
 #[test]

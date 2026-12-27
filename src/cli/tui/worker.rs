@@ -125,7 +125,9 @@ fn perform(
         Job::Status => report(&status::run(session, now, None)?),
         Job::Diff => report(&backup::run(session, backup(true))?),
         Job::Backup => report(&backup::run(session, backup(false))?),
-        Job::Check { quick } => report(&check::run(session, quick)?),
+        Job::Check { quick } => {
+            report(&check::run(session, check::Options { quick, repair: false, break_lock: false })?)
+        }
         Job::Restore(request) => report(&restore::run(session, &restore_options(&request))?),
     })
 }

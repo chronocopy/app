@@ -249,4 +249,4 @@ suddenly empty is skipped with a warning and its last backup stays as it was.
 | `others can read the password` | `chmod 600` the config file |
 | `… is newer than the last snapshot` | A backup was interrupted; run `backup` again |
 | `source … skipped` | The folder is missing or unreadable; check its path and the macOS privacy settings |
-| `DAMAGED` or `MISSING` from `check` | `backup` does not repair these by itself. Delete a damaged file on the NAS, after asking the person, then run `backup --rehash` |
+| `DAMAGED` or `MISSING` from `check` | `backup` does not repair these by itself. Run `check --repair`, which copies them again from this Mac and deletes nothing. What stays listed has no unchanged copy here; run it on the other Macs the list names |
