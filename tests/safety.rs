@@ -109,7 +109,7 @@ fn an_interrupted_backup_leaves_no_snapshot_and_no_lock() {
 }
 
 #[test]
-fn symlinks_and_special_files_are_not_backed_up_and_a_symlinked_gitignore_is_not_read() {
+fn a_symlink_is_never_followed_and_special_files_are_not_backed_up() {
     let env = Env::new();
     env.configure("gitignore = true\n");
     env.write("docs/a.txt", "real");
@@ -125,10 +125,77 @@ fn symlinks_and_special_files_are_not_backed_up_and_a_symlinked_gitignore_is_not
     let backup = env.run(&["--json", "backup"]).exits(0).json();
     assert!(backup["warnings"].as_array().unwrap().is_empty(), "{backup}");
     let ls = env.run(&["--json", "ls"]).exits(0).json();
-    let mut paths: Vec<_> =
-        ls["files"].as_array().unwrap().iter().map(|f| format!("{}/{}", f["source"], f["path"])).collect();
+    let mut paths: Vec<_> = ls["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let path = format!("{}/{}", f["source"].as_str().unwrap(), f["path"].as_str().unwrap());
+            (path, !f["link_target"].is_null())
+        })
+        .collect();
     paths.sort();
-    assert_eq!(paths, [r#""dev"/"x.log""#, r#""docs"/"a.txt""#]);
+    // The links are kept as links: nothing below `linked-folder`, and the linked `.gitignore` ignores nothing.
+    let expected = [
+        ("dev/.gitignore", true),
+        ("dev/x.log", false),
+        ("docs/a.txt", false),
+        ("docs/link.txt", true),
+        ("docs/linked-folder", true),
+    ];
+    assert_eq!(paths, expected.map(|(path, link)| (path.to_string(), link)));
+}
+
+/// A manifest is not trusted: a link and a file "below" it must not let the file land where the link points.
+#[test]
+fn a_link_from_a_manifest_is_never_written_through() {
+    let env = Env::new();
+    env.write("docs/inside/file.txt", "content");
+    fs::create_dir(env.path("outside")).unwrap();
+    env.run(&["backup"]).exits(0);
+
+    rewrite_snapshot(&env, |manifest| {
+        let files = manifest["files"].as_array_mut().unwrap();
+        let mut link = files[0].clone();
+        link["path"] = "inside".into();
+        link["store"] = "link".into();
+        link["mode"] = serde_json::Value::Null;
+        link["link"] = env.path("outside").display().to_string().into();
+        files.insert(0, link);
+    });
+
+    // Both into an empty folder, and again where the first run left its folders behind.
+    for _ in 0..2 {
+        // The link is left out, with a warning.
+        env.run(&["restore", "--date", "latest", "--overwrite", "--to", &env.to("out")]).exits(2);
+        assert_eq!(env.read("out/docs/inside/file.txt"), "content");
+        assert!(!env.path("outside/file.txt").exists());
+    }
+
+    // A link that is already in the way stops the file.
+    fs::remove_dir_all(env.path("out")).unwrap();
+    fs::create_dir_all(env.path("out/docs")).unwrap();
+    std::os::unix::fs::symlink(env.path("outside"), env.path("out/docs/inside")).unwrap();
+    env.run(&["restore", "--date", "latest", "--overwrite", "--to", &env.to("out")]).exits(2);
+    assert!(!env.path("outside/file.txt").exists());
+}
+
+/// Edits the only snapshot of the host, as someone with access to the share could.
+fn rewrite_snapshot(env: &Env, edit: impl FnOnce(&mut serde_json::Value)) {
+    let path = first_file(&env.repo().join("snapshots/testmac"));
+    let mut manifest = serde_json::from_slice(&zstd::decode_all(&fs::read(&path).unwrap()[..]).unwrap()).unwrap();
+    edit(&mut manifest);
+    fs::write(&path, zstd::encode_all(&serde_json::to_vec(&manifest).unwrap()[..], 3).unwrap()).unwrap();
+}
+
+#[test]
+fn a_repository_of_an_older_format_is_refused() {
+    let env = Env::new();
+    let descriptor = env.repo().join("repo.toml");
+    let text = fs::read_to_string(&descriptor).unwrap().replace("format = 2", "format = 1");
+    fs::write(&descriptor, text).unwrap();
+    let run = env.run(&["backup"]).exits(1);
+    assert!(run.err.contains("older format") && run.err.contains("repo init"), "{}", run.err);
 }
 
 #[test]

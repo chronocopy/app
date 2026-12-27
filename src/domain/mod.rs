@@ -1,5 +1,6 @@
 //! The rules of chronocopy. Nothing here touches the file system, the clock or the terminal.
 
+pub mod attributes;
 pub mod dates;
 pub mod duration;
 pub mod failure;

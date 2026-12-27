@@ -6,10 +6,13 @@ use anyhow::{Result, ensure};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::types::{ContentHash, FileKey, FileMode, HostName, SnapshotId, SourceName, Store};
+use super::{
+    attributes::Attributes,
+    types::{ContentHash, FileKey, FileMode, HostName, SnapshotId, SourceName, Store},
+};
 
-/// Raised only when older versions could misread newer data.
-pub const FORMAT: u32 = 1;
+/// The format of repositories and manifests. Raised when other versions could misread the data.
+pub const FORMAT: u32 = 2;
 
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -20,11 +23,14 @@ pub struct FileEntry {
     pub size: u64,
     /// Nanoseconds since the Unix epoch.
     pub mtime: i64,
-    /// Absent in snapshots written before permissions were recorded.
-    #[serde(default)]
+    /// Absent for a symbolic link.
     pub mode: Option<FileMode>,
+    /// Of the content, or of the target of a link.
     pub hash: ContentHash,
     pub store: Store,
+    pub attributes: Attributes,
+    /// Where a symbolic link points; only with `Store::Link`.
+    pub link: Option<String>,
 }
 
 impl FileEntry {
@@ -32,6 +38,15 @@ impl FileEntry {
     pub fn permissions_differ(&self, mode: FileMode) -> bool {
         self.mode.is_some_and(|recorded| recorded != mode)
     }
+}
+
+/// A folder that a restore would not bring back through its files: one with nothing backed up below it, or
+/// one with attributes. It has no history, so only the snapshot that names it restores it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderEntry {
+    #[serde(flatten)]
+    pub key: FileKey,
+    pub attributes: Attributes,
 }
 
 /// The last version of a file that was deleted locally.
@@ -59,6 +74,8 @@ pub struct Manifest {
     pub files: Vec<FileEntry>,
     /// Sorted by key.
     pub deleted: Vec<Tombstone>,
+    /// Sorted by key.
+    pub folders: Vec<FolderEntry>,
 }
 
 impl Manifest {
@@ -73,7 +90,13 @@ impl Manifest {
         // A file that is live again is no longer deleted.
         deleted.retain(|t| files.binary_search_by(|f| f.key.cmp(&t.file.key)).is_err());
         deleted.sort_by(|a, b| a.file.key.cmp(&b.file.key));
-        Self { format: FORMAT, tool_version: TOOL_VERSION.into(), host, id, sources, files, deleted }
+        Self { format: FORMAT, tool_version: TOOL_VERSION.into(), host, id, sources, files, deleted, folders: vec![] }
+    }
+
+    pub fn with_folders(mut self, mut folders: Vec<FolderEntry>) -> Self {
+        folders.sort_by(|a, b| a.key.cmp(&b.key));
+        self.folders = folders;
+        self
     }
 
     pub fn check_format(&self) -> Result<()> {
@@ -116,7 +139,7 @@ mod tests {
     fn entry(source: &str, path: &str, mode: u32) -> String {
         let hash = blake3::hash(b"x").to_hex();
         format!(
-            r#"{{"source":{source:?},"path":{path:?},"size":1,"mtime":0,"mode":{mode},"hash":"{hash}","store":"object"}}"#
+            r#"{{"source":{source:?},"path":{path:?},"size":1,"mtime":0,"mode":{mode},"hash":"{hash}","store":"object","attributes":{{}}}}"#
         )
     }
 

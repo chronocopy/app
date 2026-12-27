@@ -4,6 +4,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    path::Path,
 };
 
 use anyhow::Result;
@@ -18,14 +19,15 @@ use super::{
 };
 use crate::{
     domain::{
+        attributes::Value,
         failure::Exit,
         manifest::Manifest,
-        refs::{Expected, LiveSet, StoredFile},
-        types::{FileKey, HostName},
+        refs::{self, Expected, LiveSet, StoredFile},
+        types::{ContentHash, FileKey, HostName},
     },
     infra::{
         config::Source,
-        files::{Copied, CopyError, hash_file, mtime_nanos, same_time},
+        files::{Copied, CopyError, hash_file, mtime_nanos, read_attribute, read_attributes, same_time},
         repo::Repo,
         scan::would_back_up,
     },
@@ -123,10 +125,9 @@ fn users(session: &Session, wanted: &BTreeSet<&StoredFile>) -> Result<BTreeMap<S
     let mut users: BTreeMap<StoredFile, Users> = BTreeMap::new();
     for host in repo.hosts()? {
         let mut visit = |manifest: &Manifest| {
-            for entry in manifest.stored() {
-                let file = StoredFile::of(&host, entry);
+            for (key, file, _) in refs::of_manifest(manifest) {
                 if wanted.contains(&file) {
-                    users.entry(file).or_default().insert((host.clone(), entry.key.clone()));
+                    users.entry(file).or_default().insert((host.clone(), key.clone()));
                 }
             }
         };
@@ -148,8 +149,17 @@ fn stored(repo: &Repo, file: &StoredFile) -> String {
     path.strip_prefix(repo.root()).unwrap_or(&path).display().to_string()
 }
 
-/// Writes `broken` again from a file of this Mac that still has its content. `false` leaves it as it is:
-/// there is no such file, or a warning says what went wrong.
+/// The bytes of the large attribute of `path` that has this hash, if it has one.
+fn attribute(path: &Path, hash: ContentHash) -> Option<Vec<u8>> {
+    let attributes = read_attributes(path).ok()?;
+    let (name, _) =
+        attributes.iter().find(|(_, value)| matches!(value, Value::Object { hash: found, .. } if *found == hash))?;
+    let bytes = read_attribute(path, name).ok().flatten()?;
+    (ContentHash::from(blake3::hash(&bytes)) == hash).then_some(bytes)
+}
+
+/// Writes `broken` again from a file or folder of this Mac that still has its content. `false` leaves it as it
+/// is: there is no such file, or a warning says what went wrong.
 fn repair(session: &Session, broken: &Broken, users: &Users, warnings: &mut Vec<String>) -> Result<bool> {
     let Session { repo, config, .. } = session;
     let Broken { file, expected, .. } = broken;
@@ -157,28 +167,40 @@ fn repair(session: &Session, broken: &Broken, users: &Users, warnings: &mut Vec<
         session.interrupt.check()?;
         let Some(source) = Source::find(&config.sources, &key.source) else { continue };
         let path = source.path.join(key.path.as_str());
-        let candidate = would_back_up(source, key.path.as_str())
-            && fs::metadata(&path).is_ok_and(|metadata| metadata.len() == expected.size);
-        if !candidate {
+        if !would_back_up(source, key.path.as_str()) {
             continue;
         }
-        match hash_file(&path, |count| session.progress.bytes(0, Stage::Reading, count)) {
-            Ok(hash) if hash == expected.hash => {}
-            Ok(_) => continue,
-            Err(error) => {
-                warnings.push(format!("cannot read {key} to repair with it: {error}"));
+        // The stored file is either the content of this file or one of its large attributes.
+        let value = match file {
+            StoredFile::Object(hash) => attribute(&path, *hash).map(|bytes| (*hash, bytes)),
+            StoredFile::Current(..) => None,
+        };
+        let written = if let Some((hash, bytes)) = value {
+            retried(|| repo.put_bytes(hash, &bytes).map_err(CopyError::Destination))
+        } else {
+            let candidate = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == expected.size);
+            if !candidate {
                 continue;
             }
-        }
-        let copying = |count| session.progress.bytes(0, Stage::Copying, count);
-        let complete = |copied: &Copied| copied.hash == expected.hash && copied.size == expected.size;
-        let written = retried(|| match file {
-            StoredFile::Object(hash) => repo.put_object(&path, *hash, expected.mtime, &copying, complete),
-            StoredFile::Current(..) => repo.put(&path, file, expected.mtime, &copying, complete),
-        });
+            match hash_file(&path, |count| session.progress.bytes(0, Stage::Reading, count)) {
+                Ok(hash) if hash == expected.hash => {}
+                Ok(_) => continue,
+                Err(error) => {
+                    warnings.push(format!("cannot read {key} to repair with it: {error}"));
+                    continue;
+                }
+            }
+            let copying = |count| session.progress.bytes(0, Stage::Copying, count);
+            let complete = |copied: &Copied| copied.hash == expected.hash && copied.size == expected.size;
+            retried(|| match file {
+                StoredFile::Object(hash) => repo.put_object(&path, *hash, expected.mtime, &copying, complete),
+                StoredFile::Current(..) => repo.put(&path, file, expected.mtime, &copying, complete),
+            })
+            .map(drop)
+        };
         match written {
-            Ok(_) if matches!(inspect(session, file, *expected, false), State::Good) => return Ok(true),
-            Ok(_) => {
+            Ok(()) if matches!(inspect(session, file, *expected, false), State::Good) => return Ok(true),
+            Ok(()) => {
                 let name = stored(repo, file);
                 warnings.push(format!("{name} was written again, but does not read back as it should"));
                 return Ok(false);
@@ -273,9 +295,9 @@ pub fn run(session: &Session, options: Options) -> Result<CheckReport> {
     let mut first_user: BTreeMap<StoredFile, String> = BTreeMap::new();
     for host in repo.hosts()? {
         let mut add = |manifest: Manifest| {
-            live.add(&manifest, manifest.stored());
-            for entry in manifest.stored() {
-                first_user.entry(StoredFile::of(&host, entry)).or_insert_with(|| format!("{host}: {}", entry.key));
+            live.add_manifest(&manifest);
+            for (key, file, _) in refs::of_manifest(&manifest) {
+                first_user.entry(file).or_insert_with(|| format!("{host}: {key}"));
             }
         };
         let ids = repo.snapshot_ids(&host)?;

@@ -30,9 +30,10 @@ impl HostState {
     /// entries out, so a changed count is what tells that a manifest changed, without a copy to compare.
     pub fn edit(&mut self, mut remove: impl FnMut(&mut Manifest)) -> Edited {
         let mut shrunk = |manifest: &mut Manifest| {
-            let before = (manifest.files.len(), manifest.deleted.len());
+            let sizes = |manifest: &Manifest| (manifest.files.len(), manifest.deleted.len(), manifest.folders.len());
+            let before = sizes(manifest);
             remove(manifest);
-            (before != (manifest.files.len(), manifest.deleted.len())).then(|| manifest.clone())
+            (before != sizes(manifest)).then(|| manifest.clone())
         };
         let snapshots = self.snapshots.iter_mut().filter_map(&mut shrunk).collect();
         let inventory = self.inventory.as_mut().and_then(shrunk);
@@ -108,6 +109,8 @@ mod tests {
                 mode: None,
                 hash: blake3::hash(path.as_bytes()).into(),
                 store: Store::Object,
+                attributes: Default::default(),
+                link: None,
             })
             .collect();
         Manifest::new(HostName::parse("h").unwrap(), id, vec![], files, vec![])

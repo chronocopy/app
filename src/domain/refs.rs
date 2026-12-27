@@ -7,7 +7,8 @@ use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
 use super::{
-    manifest::{FileEntry, Manifest},
+    attributes::Attributes,
+    manifest::{FileEntry, FolderEntry, Manifest},
     types::{ContentHash, FileKey, HostName, Store},
 };
 
@@ -25,12 +26,40 @@ pub enum StoredFile {
 }
 
 impl StoredFile {
-    pub fn of(host: &HostName, entry: &FileEntry) -> Self {
+    /// Where the content of a file is; a link has none.
+    pub fn content(host: &HostName, entry: &FileEntry) -> Option<Self> {
         match entry.store {
-            Store::Object => Self::Object(entry.hash),
-            Store::Current => Self::Current(host.clone(), entry.key.clone()),
+            Store::Object => Some(Self::Object(entry.hash)),
+            Store::Current => Some(Self::Current(host.clone(), entry.key.clone())),
+            Store::Link => None,
         }
     }
+}
+
+fn values(attributes: &Attributes) -> impl Iterator<Item = (StoredFile, Expected)> {
+    attributes.objects().map(|(hash, size)| (StoredFile::Object(hash), Expected { size, hash, mtime: 0 }))
+}
+
+/// Everything a file needs from the repository: its content and its large attribute values.
+pub fn of_entry(host: &HostName, entry: &FileEntry) -> impl Iterator<Item = (StoredFile, Expected)> {
+    let expected = Expected { size: entry.size, hash: entry.hash, mtime: entry.mtime };
+    StoredFile::content(host, entry).map(|file| (file, expected)).into_iter().chain(values(&entry.attributes))
+}
+
+pub fn of_folder(folder: &FolderEntry) -> impl Iterator<Item = (StoredFile, Expected)> {
+    values(&folder.attributes)
+}
+
+/// Everything a manifest needs, each with the file or folder that needs it.
+pub fn of_manifest(manifest: &Manifest) -> impl Iterator<Item = (&FileKey, StoredFile, Expected)> {
+    let files = manifest
+        .stored()
+        .flat_map(move |entry| of_entry(&manifest.host, entry).map(|(file, expected)| (&entry.key, file, expected)));
+    let folders = manifest
+        .folders
+        .iter()
+        .flat_map(|folder| of_folder(folder).map(|(file, expected)| (&folder.key, file, expected)));
+    files.chain(folders)
 }
 
 /// What a referenced stored file should contain.
@@ -48,19 +77,33 @@ pub struct LiveSet(BTreeMap<StoredFile, (Expected, chrono::DateTime<chrono::Utc>
 impl LiveSet {
     pub fn of<'a>(manifests: impl IntoIterator<Item = &'a Manifest>) -> Self {
         let mut set = Self::default();
-        manifests.into_iter().for_each(|manifest| set.add(manifest, manifest.stored()));
+        manifests.into_iter().for_each(|manifest| set.add_manifest(manifest));
         set
+    }
+
+    /// Adds everything a manifest names.
+    pub fn add_manifest(&mut self, manifest: &Manifest) {
+        of_manifest(manifest).for_each(|(_, file, expected)| self.insert(manifest, file, expected));
     }
 
     /// Adds some of a manifest's entries. A current copy is described by the newest manifest naming it.
     pub fn add<'a>(&mut self, manifest: &Manifest, entries: impl IntoIterator<Item = &'a FileEntry>) {
+        for (file, expected) in entries.into_iter().flat_map(|entry| of_entry(&manifest.host, entry)) {
+            self.insert(manifest, file, expected);
+        }
+    }
+
+    pub fn add_folders(&mut self, manifest: &Manifest) {
+        for (file, expected) in manifest.folders.iter().flat_map(of_folder) {
+            self.insert(manifest, file, expected);
+        }
+    }
+
+    fn insert(&mut self, manifest: &Manifest, file: StoredFile, expected: Expected) {
         let time = manifest.id.time();
-        for entry in entries {
-            let expected = Expected { size: entry.size, hash: entry.hash, mtime: entry.mtime };
-            let slot = self.0.entry(StoredFile::of(&manifest.host, entry)).or_insert((expected, time));
-            if time > slot.1 {
-                *slot = (expected, time);
-            }
+        let slot = self.0.entry(file).or_insert((expected, time));
+        if time > slot.1 {
+            *slot = (expected, time);
         }
     }
 
@@ -105,10 +148,14 @@ impl Dedup {
             .filter(|entry| entry.store == Store::Object)
             .map(|entry| entry.size)
             .sum();
-        let unique_bytes = LiveSet::of(manifests)
+        // File content only, so not the attribute values that are objects too.
+        let unique_bytes = manifests
             .iter()
-            .filter(|(file, _)| matches!(file, StoredFile::Object(_)))
-            .map(|(_, expected)| expected.size)
+            .flat_map(Manifest::stored)
+            .filter(|entry| entry.store == Store::Object)
+            .map(|entry| (entry.hash, entry.size))
+            .collect::<BTreeMap<_, _>>()
+            .values()
             .sum();
         let ratio = (unique_bytes > 0).then_some(logical_bytes as f64 / unique_bytes as f64);
         Self { logical_bytes, unique_bytes, ratio }
@@ -130,6 +177,8 @@ mod tests {
             mode: None,
             hash: blake3::hash(content.as_bytes()).into(),
             store,
+            attributes: Attributes::default(),
+            link: None,
         }
     }
 

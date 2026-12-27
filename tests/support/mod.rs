@@ -12,6 +12,7 @@ use std::{
 use chrono::{DateTime, Days, Local, Utc};
 use chronocopy::{
     commands::{backup, session::Session},
+    domain::attributes::is_recorded,
     infra::config::Config,
     infra::interrupt::Interrupt,
 };
@@ -189,11 +190,15 @@ pub fn tree(root: &Path, folders: &[&str]) -> BTreeMap<String, Meta> {
         let Ok(entries) = fs::read_dir(path) else { return };
         for entry in entries.map(Result::unwrap) {
             let path = entry.path();
-            if path.is_dir() {
+            let metadata = fs::symlink_metadata(&path).unwrap();
+            if metadata.is_dir() {
                 visit(base, &path, found);
                 continue;
             }
-            let metadata = fs::metadata(&path).unwrap();
+            // Links are `extras`.
+            if metadata.is_symlink() {
+                continue;
+            }
             let hash = blake3::hash(&fs::read(&path).unwrap()).to_hex().to_string();
             let key = path.strip_prefix(base).unwrap().display().to_string();
             found.insert(key, (hash, metadata.permissions().mode() & 0o777, metadata.len(), metadata.mtime()));
@@ -202,6 +207,53 @@ pub fn tree(root: &Path, folders: &[&str]) -> BTreeMap<String, Meta> {
     let mut found = BTreeMap::new();
     folders.iter().for_each(|folder| visit(root, &root.join(folder), &mut found));
     found
+}
+
+/// What a restore has to bring back besides content: links, empty folders and extended attributes.
+pub fn extras(root: &Path, folders: &[&str]) -> BTreeMap<String, String> {
+    fn attributes(path: &Path) -> String {
+        let mut found: Vec<_> = xattr::list(path)
+            .unwrap()
+            .map(|name| name.into_string().unwrap())
+            .filter(|name| is_recorded(name))
+            .map(|name| {
+                let value = xattr::get(path, &name).unwrap().unwrap();
+                format!("{name}={}", blake3::hash(&value).to_hex())
+            })
+            .collect();
+        found.sort();
+        found.join(" ")
+    }
+    fn visit(base: &Path, path: &Path, found: &mut BTreeMap<String, String>) {
+        let key = path.strip_prefix(base).unwrap().display().to_string();
+        let metadata = fs::symlink_metadata(path).unwrap();
+        if metadata.is_symlink() {
+            found.insert(key, format!("-> {}", fs::read_link(path).unwrap().display()));
+            return;
+        }
+        let attributes = attributes(path);
+        if metadata.is_dir() {
+            let entries: Vec<_> = fs::read_dir(path).unwrap().map(|entry| entry.unwrap().path()).collect();
+            if entries.is_empty() || !attributes.is_empty() {
+                found.insert(format!("{key}/"), attributes);
+            }
+            entries.iter().for_each(|entry| visit(base, entry, found));
+        } else if !attributes.is_empty() {
+            found.insert(key, attributes);
+        }
+    }
+    let mut found = BTreeMap::new();
+    for folder in folders.iter().filter(|folder| root.join(folder).exists()) {
+        for entry in fs::read_dir(root.join(folder)).unwrap() {
+            visit(root, &entry.unwrap().path(), &mut found);
+        }
+    }
+    found
+}
+
+/// Sets an extended attribute. Its name starts with `user.`, which Linux needs.
+pub fn tag(env: &Env, relative: &str, name: &str, value: &[u8]) {
+    xattr::set(env.path(relative), format!("user.{name}"), value).unwrap();
 }
 
 /// Deterministic, incompressible-looking content: the same seed gives the same bytes.

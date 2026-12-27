@@ -130,13 +130,17 @@ fn current_mark(store: Store) -> &'static str {
     match store {
         Store::Object => "",
         Store::Current => "  (current only)",
+        Store::Link => "  (link)",
     }
 }
 
 fn file_line(out: &mut String, file: &FileInfo, after: &str) {
     let size = size::format(file.size);
-    let store = current_mark(file.store);
-    line!(out, "{size:>10}  {}  {}{store}{after}", minute(&file.modified), file.key);
+    let mark = match &file.link_target {
+        Some(target) => format!(" -> {target}"),
+        None => current_mark(file.store).into(),
+    };
+    line!(out, "{size:>10}  {}  {}{mark}{after}", minute(&file.modified), file.key);
 }
 
 /// `3 added, 1 changed`, leaving out what there is none of.
@@ -149,11 +153,12 @@ impl Text for BackupReport {
     fn text(&self) -> String {
         let mut out = String::new();
         for source in &self.sources {
-            let groups: [(&str, &str, &[FileChange]); 5] = [
+            let groups: [(&str, &str, &[FileChange]); 6] = [
                 ("+", "added", &source.added),
                 ("~", "changed", &source.modified),
                 ("-", "deleted", &source.deleted),
                 ("p", "permissions changed", &source.permissions_changed),
+                ("a", "attributes changed", &source.attributes_changed),
                 ("x", "no longer backed up", &source.no_longer_backed_up),
             ];
             let counts = counted(groups.iter().map(|(_, label, list)| (*label, list.len())));
@@ -428,9 +433,10 @@ impl Text for VersionsReport {
                 let change = row.change.label();
                 let details = row.file.as_ref().map(|file| {
                     let note = match (file.store, row.restorable) {
-                        (Store::Object, _) => "",
-                        (Store::Current, true) => "  current only",
-                        (Store::Current, false) => "  current only, overwritten",
+                        (Store::Object, _) => String::new(),
+                        (Store::Current, true) => "  current only".into(),
+                        (Store::Current, false) => "  current only, overwritten".into(),
+                        (Store::Link, _) => format!("  -> {}", file.link_target.as_deref().unwrap_or_default()),
                     };
                     let size = size::format(file.size);
                     format!("{size:<10} {:<18} {}{note}", minute(&file.modified), file.hash.get(..8).unwrap_or(""))
@@ -477,9 +483,16 @@ impl Text for RestoreReport {
         let mut out = String::new();
         if self.dry_run {
             self.files.iter().for_each(|file| file_line(&mut out, file, ""));
+            self.folders.iter().for_each(|folder| line!(out, "{:>10}  {folder}/", "folder"));
         }
         let verb = if self.dry_run { "Would restore" } else { "Restored" };
-        line!(out, "{verb} {}, {} into {}.", files(self.files.len() as u64), size::format(self.bytes), self.to);
+        let folders = match self.folders.len() {
+            0 => String::new(),
+            1 => " and 1 folder".into(),
+            count => format!(" and {} folders", number(count as u64)),
+        };
+        let (count, size) = (files(self.files.len() as u64), size::format(self.bytes));
+        line!(out, "{verb} {count}, {size}{folders} into {}.", self.to);
         if !self.latest_copy_only.is_empty() {
             line!(out, "Large files keep no history, so these are their latest copy:");
             for file in &self.latest_copy_only {

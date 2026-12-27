@@ -101,6 +101,8 @@ pub(super) mod tests {
             mode: None,
             hash: blake3::hash(format!("{path}{size}").as_bytes()).into(),
             store: Store::Object,
+            attributes: Default::default(),
+            link: None,
         }
     }
 

@@ -236,6 +236,8 @@ pub enum Store {
     Object,
     /// Large file: one current copy, no history.
     Current,
+    /// A symbolic link: its target is in the manifest, nothing is stored.
+    Link,
 }
 
 /// The `rwx` bits of a file. Anything above them, such as setuid, is dropped on the way in, also
