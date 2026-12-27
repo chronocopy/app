@@ -47,6 +47,14 @@ pub struct Found {
     pub size: u64,
 }
 
+/// The last known state of a host.
+#[derive(Debug)]
+pub struct Latest {
+    pub manifest: Manifest,
+    /// The inventory is missing or behind it, as after a run that stopped between writing the two.
+    pub inventory_behind: bool,
+}
+
 /// Servers may change the case or Unicode form of a name. Comparing folded names means a file that
 /// is still referenced is never mistaken for an orphan.
 fn folded(file: &StoredFile) -> StoredFile {
@@ -380,19 +388,25 @@ impl Repo {
         self.read_manifest(&self.snapshot_path(host, id), host)
     }
 
-    /// All snapshots of a host, oldest first, read `jobs` at a time: each takes a few round trips.
+    /// All snapshots of a host, oldest first.
     pub fn manifests(&self, host: &HostName, jobs: Jobs) -> Result<Vec<Manifest>> {
-        let ids = self.snapshot_ids(host)?;
+        self.load_all(host, &self.snapshot_ids(host)?, jobs)
+    }
+
+    /// The snapshots `ids`, in that order, read `jobs` at a time: each takes a few round trips.
+    pub fn load_all(&self, host: &HostName, ids: &[SnapshotId], jobs: Jobs) -> Result<Vec<Manifest>> {
         parallel::run(jobs, ids.len(), |index| self.load(host, ids[index]))
     }
 
     /// The last known state of a host: its inventory, or the newest snapshot if that is newer
     /// (a run stopped between writing the two) or the inventory is missing.
-    pub fn inventory(&self, host: &HostName) -> Result<Option<Manifest>> {
+    pub fn latest(&self, host: &HostName) -> Result<Option<Latest>> {
         let inventory = self.inventory_file(host)?;
         match self.snapshot_ids(host)?.last() {
-            Some(&newest) if inventory.as_ref().is_none_or(|i| i.id < newest) => self.load(host, newest).map(Some),
-            _ => Ok(inventory),
+            Some(&newest) if inventory.as_ref().is_none_or(|i| i.id < newest) => {
+                Ok(Some(Latest { manifest: self.load(host, newest)?, inventory_behind: true }))
+            }
+            _ => Ok(inventory.map(|manifest| Latest { manifest, inventory_behind: false })),
         }
     }
 
@@ -414,21 +428,19 @@ impl Repo {
         Ok(encoder.finish()?)
     }
 
+    /// Writes a new snapshot and then the inventory, which hold the same bytes and so are encoded once.
+    pub fn publish(&self, manifest: &Manifest) -> Result<()> {
+        let bytes = Self::encode(manifest)?;
+        self.write(&self.snapshot_path(&manifest.host, manifest.id), &bytes)?;
+        self.write(&self.inventory_path(&manifest.host), &bytes)
+    }
+
     pub fn save_snapshot(&self, manifest: &Manifest) -> Result<()> {
         self.write(&self.snapshot_path(&manifest.host, manifest.id), &Self::encode(manifest)?)
     }
 
     pub fn save_inventory(&self, manifest: &Manifest) -> Result<()> {
         self.write(&self.inventory_path(&manifest.host), &Self::encode(manifest)?)
-    }
-
-    /// Makes the inventory the given latest state if it is missing or behind it, as it is after a run
-    /// that was killed between writing the snapshot and the inventory.
-    pub fn repair_inventory(&self, latest: &Manifest) -> Result<()> {
-        match self.inventory_file(&latest.host)? {
-            Some(inventory) if inventory.id >= latest.id => Ok(()),
-            _ => self.save_inventory(latest),
-        }
     }
 
     pub fn delete_snapshot(&self, host: &HostName, id: SnapshotId) -> Result<()> {

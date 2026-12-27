@@ -1,6 +1,8 @@
-# chronocopy
+# CLAUDE.md
 
-A Rust CLI for macOS that backs up chosen folders to a NAS share with dated snapshots and restores
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+chronocopy is a Rust CLI for macOS that backs up chosen folders to a NAS share with dated snapshots and restores
 any file as it was.
 
 There is no separate spec: the code and its tests are the truth. [README.md](README.md) describes the
@@ -13,6 +15,10 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 UPDATE_DOCS=1 cargo test --test docs   # rewrite llms*.txt and docs/{commands,config,json}.md
+
+cargo test --test e2e a_large_files_copy             # one integration test, by part of its name
+cargo test --lib domain::plan                        # unit tests of one module
+cargo run -- --config target/dev/config.toml backup  # after scripts/dev-sandbox.sh
 ```
 
 If `cargo` is not found, rustup from Homebrew lives in `/opt/homebrew/opt/rustup/bin`.
@@ -30,6 +36,17 @@ If `cargo` is not found, rustup from Homebrew lives in `/opt/homebrew/opt/rustup
 Never run `scripts/try.sh` without a command to test a change: it works on the user's real folders.
 Use `CONFIG=<file>` to point it at scratch folders.
 
+## Tests
+
+The files in `tests/` mostly run the built binary, with a plain folder as the NAS, through
+`tests/support` (`Env`; `at` and `back_up_at` for chosen dates). Each file's first line says what it
+covers. `tests/smb/` needs Docker and is ignored by `cargo test`.
+
+- Pull request CI runs on Linux. macOS-only code and tests are first checked by the release workflow,
+  after the merge, so run clippy and the tests on a Mac.
+- An agent's shell may allow far more open files than a macOS terminal (256). Code that holds a handle
+  per file can pass here and fail for the user: check with `ulimit -n 256`.
+
 ## Layers
 
 Dependencies only point downwards.
@@ -40,6 +57,18 @@ Dependencies only point downwards.
 | `src/commands/` | One module per command | Only orchestrates; returns a serializable report |
 | `src/infra/` | Config, repository, locks, scanning, file primitives (`files.rs`), `sys/` system calls | `infra/repo/` alone builds, writes and deletes NAS paths |
 | `src/domain/` | Types, patterns, diff plan, retention, references, dates | Pure: no file system, clock or terminal |
+
+A command returns a report with a `SCHEMA` (`commands/mod.rs`), which `cli/render.rs` prints. List it in
+`documents()` in `cli/docs.rs`, or the generated docs leave it out.
+
+## Repository on the NAS
+
+- `objects/` is content-addressed, shared by all hosts and snapshots, and keeps history.
+- `current/<host>/<source>/<path>` holds large files: one copy, no history, described by the newest
+  manifest that names it.
+- `snapshots/<host>/` is the truth. `inventory/<host>` copies the newest snapshot and may be behind.
+- `domain::manifest::FORMAT` is the repository format. Raising it locks out every earlier repository, so
+  it is a breaking, major release.
 
 ## Code rules
 

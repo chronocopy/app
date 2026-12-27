@@ -68,7 +68,7 @@ impl Report for StatusReport {
 
 pub fn run(session: &Session, now: DateTime<Utc>, max_age: Option<Duration>) -> Result<StatusReport> {
     let Session { repo, config, .. } = session;
-    let previous = repo.inventory(&config.host)?;
+    let previous = repo.latest(&config.host)?.map(|latest| latest.manifest);
     let (scan, plan) = session.compare(previous.as_ref(), false);
     let sources = config
         .sources

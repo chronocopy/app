@@ -277,7 +277,7 @@ They are skipped by plain `cargo test`. Note that they test the repository on a 
 
 ## Rules that must never be broken
 
-1. Nothing on the NAS may be deleted by anything other than the `cleanup` and `purge` commands.
+1. Nothing on the NAS may be deleted by anything other than the `cleanup`, `compress` and `purge` commands.
 2. The `restore` command must never write over your original files.
 3. A backup that stops halfway through must not pretend that it finished successfully.
 4. A folder that has disappeared is not the same thing as a folder in which everything was deleted.
