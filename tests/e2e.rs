@@ -10,7 +10,7 @@ use std::{
 };
 
 use chronocopy::domain::types::HostName;
-use support::{Env, extras, tag, tree};
+use support::{Env, at, back_up_at, extras, tag, tree};
 
 const SMALL_LIMIT: &str = "[large_files]\ndefault_limit = \"10\"\n";
 
@@ -222,6 +222,37 @@ fn permissions_are_backed_up_and_restored() {
         env.run(&["restore", "--date", "latest", "--overwrite", "--to", &env.to("ro")]).exits(0);
         assert_eq!(mode("ro/dev/run.sh"), 0o444);
     }
+}
+
+#[test]
+fn a_large_files_copy_is_looked_for_from_the_newest_snapshot_back() {
+    let env = Env::new();
+    env.configure(SMALL_LIMIT);
+    env.write("dev/big.bin", "large content one");
+    back_up_at(&env, at(9, 12));
+    env.write("dev/big.bin", "large content, second");
+    back_up_at(&env, at(8, 12));
+
+    // The newest snapshot names the copy, so a damaged older one is never read.
+    let oldest = fs::read_dir(env.repo().join("snapshots/testmac")).unwrap();
+    let oldest = oldest.map(|entry| entry.unwrap().path()).min().unwrap();
+    let good = fs::read(&oldest).unwrap();
+    fs::write(&oldest, "damaged").unwrap();
+    env.run(&["restore", "--date", "latest", "--to", &env.to("newest")]).exits(0);
+    assert_eq!(env.read("newest/dev/big.bin"), "large content, second");
+    fs::write(&oldest, good).unwrap();
+
+    // Once no longer backed up, the copy is described only further back than one round of reads.
+    env.configure(&format!("include = [\"*.txt\"]\n{SMALL_LIMIT}"));
+    for day in (1..=6).rev() {
+        env.write("dev/a.txt", &"a".repeat(day as usize));
+        back_up_at(&env, at(day, 12));
+    }
+    let restore =
+        env.run(&["--json", "restore", "--date", "~7", "--to", &env.to("out"), "dev/big.bin"]).exits(0).json();
+    assert_eq!(restore["latest_copy_only"][0]["path"], "big.bin");
+    assert_eq!(restore["files"][0]["size"], "large content, second".len());
+    assert_eq!(env.read("out/dev/big.bin"), "large content, second");
 }
 
 #[test]

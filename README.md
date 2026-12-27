@@ -7,7 +7,7 @@ on your NAS, and later lets you bring back any file exactly as it was on an earl
 
 - **Only the differences are copied.** A file that has not changed since the last backup costs you
   nothing, and files with identical content are stored on the NAS only once, however many copies you
-  have of them.
+  have of them. [Large files](#large-files) are the exception: each copy of those is stored separately.
 - **Every version is kept for as long as you want it.** Nothing disappears from the history until you
   decide how long is long enough and ask chronocopy to clean up the rest.
 - **You can restore by date or by version,** and this works just as well for files that you have since
@@ -54,6 +54,10 @@ brew install chronocopy/tap/chronocopy
 To get a newer version later, run `brew update && brew upgrade chronocopy`. If you use
 [scheduled backups](#run-it-automatically), run `chronocopy schedule install` again after an upgrade,
 with the same options as before.
+
+Version 2.0.0 cannot open a repository made by version 1.x. After you upgrade from 1.x, create a new
+repository in another folder with `chronocopy repo init`, point your config at it and back up again. The
+[changelog](CHANGELOG.md) says more.
 
 If you have copied `chronocopy` somewhere by hand before, remove that copy, so that it does not get in
 the way of the Homebrew one, and run `chronocopy schedule install` again if you use a schedule.
@@ -614,6 +618,8 @@ about each of them.
 | Message | What you can do about it |
 | --- | --- |
 | `no repository at …` | Either the share is not mounted, or you have not run `chronocopy repo init` yet. |
+| `… in an older format` | The repository was made by a 1.x version. Create a new one in another folder with `chronocopy repo init`, point your config at it and back up again. |
+| `… in a newer format` | Another Mac made the repository with a later version, so upgrade chronocopy on this one. |
 | `share smb://… not reachable` | Check that your NAS is switched on and that the values in the `[smb]` section are correct. |
 | `the repository is locked by …` | Another run is currently working with the repository. A lock left by a crashed run of this Mac is replaced automatically (with a warning). If it names another Mac or a process that is still running and that run has crashed, you can add `--break-lock`. |
 | `others can read the password` | Restrict access to the config file with `chmod 600`. |

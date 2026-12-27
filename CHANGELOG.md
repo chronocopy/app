@@ -6,12 +6,15 @@ All notable changes to chronocopy are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-27
+
 ### Breaking change
 
 - **The repository format is now 2. Repositories and snapshots made by earlier versions cannot be opened**,
   and their history cannot be read with this version. Create a new repository in another folder with
-  `chronocopy repo init` and back up again. The old one is left as it is. Every Mac that shares a repository
-  needs this version.
+  `chronocopy repo init` and back up again. The old one is left as it is. Until the config points at the new
+  repository, every backup stops with an error, scheduled ones too. Every Mac that shares a repository needs
+  this version.
 
 ### Added
 
@@ -26,6 +29,13 @@ All notable changes to chronocopy are listed here. The format follows
 - `check --repair` copies missing and damaged stored files to the NAS again from the files on this Mac that
   still have the same content, and reports them as repaired (`repaired` in `--json`). Nothing is deleted, so
   a damaged file no longer has to be removed by hand before `backup --rehash`.
+
+### Changed
+
+- `restore --date` and `restore --deleted` of a large file read snapshots from the newest back, only as far as
+  they need to, instead of all of them. A damaged older snapshot that they do not need no longer stops them.
+- `backup` reads and writes less on the NAS: the inventory is read once when nothing has changed, and a new
+  snapshot is compressed once for the two files it is written to.
 
 ## [1.3.1] - 2026-12-25
 

@@ -278,6 +278,8 @@ suddenly empty is skipped with a warning and its last backup stays as it was.
 | Message | What to do |
 | --- | --- |
 | `no repository at …` | The share is not mounted, or `repo init` has not been run |
+| `… in an older format` | Made by a 1.x version. Point the config at a new folder, run `repo init`, then `backup` |
+| `… in a newer format` | Made by a later version; upgrade chronocopy on this Mac |
 | `share smb://… not reachable` | Check that the NAS is on and that the `[smb]` section is right |
 | `the repository is locked by …` | Look at `ps`. Add `--break-lock` only if the run that holds the lock has crashed |
 | `others can read the password` | `chmod 600` the config file |

@@ -170,7 +170,9 @@ impl BackupReport {
 pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
     let Session { repo, config, .. } = session;
     let lock = (!options.dry_run).then(|| repo.lock_for_backup(&config.host, options.break_lock)).transpose()?;
-    let previous = repo.inventory(&config.host)?;
+    let latest = repo.latest(&config.host)?;
+    let inventory_behind = latest.as_ref().is_some_and(|latest| latest.inventory_behind);
+    let previous = latest.map(|latest| latest.manifest);
     session.progress.emit(Event::Phase("Scanning sources…"));
     let (scan, plan) = session.compare(previous.as_ref(), options.rehash);
     if options.strict && !scan.skipped.is_empty() {
@@ -265,8 +267,10 @@ pub fn run(session: &Session, options: Options) -> Result<BackupReport> {
     };
     if changed {
         report.snapshot = Some(write(repo, manifest)?);
-    } else if let Some(previous) = &previous {
-        repo.repair_inventory(previous)?;
+    } else if let Some(previous) = &previous
+        && inventory_behind
+    {
+        repo.save_inventory(previous)?;
     }
     Ok(report)
 }
@@ -363,8 +367,7 @@ fn write(repo: &Repo, mut manifest: Manifest) -> Result<SnapshotId> {
         thread::sleep(Duration::from_secs(1));
         manifest.id = manifest.id.next();
     }
-    repo.save_snapshot(&manifest)?;
-    repo.save_inventory(&manifest)?;
+    repo.publish(&manifest)?;
     Ok(manifest.id)
 }
 

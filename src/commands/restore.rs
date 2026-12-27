@@ -1,7 +1,7 @@
 //! `restore`: copy files as they were into a folder of the user's choice, never over the originals.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     fs,
     os::unix::fs::MetadataExt,
@@ -173,6 +173,39 @@ fn select(session: &Session, options: &Options) -> Result<(Selection, Option<Vec
     Ok((Selection { snapshot: Some(manifest.id), files, folders, warnings }, None))
 }
 
+/// The newest entry of each of the large files `wanted`: each has one copy, which the newest manifest naming
+/// it describes. Snapshots are read from the newest back, only as far as it takes to find them all, unless
+/// `loaded` has them already, oldest first.
+fn latest_copies(
+    session: &Session,
+    mut wanted: BTreeSet<FileKey>,
+    loaded: Option<Vec<Manifest>>,
+) -> Result<BTreeMap<FileKey, FileEntry>> {
+    let mut found = BTreeMap::new();
+    let mut take = |manifests: &[Manifest], wanted: &mut BTreeSet<FileKey>| {
+        for entry in manifests.iter().rev().flat_map(Manifest::stored).filter(|entry| entry.store == Store::Current) {
+            if wanted.remove(&entry.key) {
+                found.insert(entry.key.clone(), entry.clone());
+            }
+        }
+    };
+    if let Some(manifests) = loaded {
+        take(&manifests, &mut wanted);
+    } else if !wanted.is_empty() {
+        let (repo, host) = (&session.repo, &session.config.host);
+        let ids = repo.snapshot_ids(host)?;
+        // The newest one names nearly every file, so it is read by itself.
+        let (mut older, mut batch) = (ids.as_slice(), 1);
+        while !wanted.is_empty() && !older.is_empty() {
+            session.interrupt.check()?;
+            let (rest, next) = older.split_at(older.len().saturating_sub(batch));
+            take(&repo.load_all(host, next, session.config.jobs)?, &mut wanted);
+            (older, batch) = (rest, session.config.jobs.get() as usize);
+        }
+    }
+    Ok(found)
+}
+
 struct FileOutcome {
     restored: bool,
     warnings: Vec<String>,
@@ -326,21 +359,9 @@ pub fn run(session: &Session, options: &Options) -> Result<RestoreReport> {
     let to = target_folder(&options.to, &protected)?;
     let (Selection { snapshot, files, folders, mut warnings }, loaded) = select(session, options)?;
 
-    // A large file has one copy, described by the newest manifest that names it. Only that needs
-    // every snapshot, so a restore of small files by date reads the one snapshot it asked for.
-    let manifests = match loaded {
-        Some(manifests) => manifests,
-        None if files.iter().any(|entry| entry.store == Store::Current) => {
-            session.repo.manifests(&session.config.host, session.config.jobs)?
-        }
-        None => vec![],
-    };
-    let latest_copies: BTreeMap<&FileKey, &FileEntry> = manifests
-        .iter()
-        .flat_map(Manifest::stored)
-        .filter(|entry| entry.store == Store::Current)
-        .map(|entry| (&entry.key, entry))
-        .collect();
+    // Only large files need a look at other snapshots than the one asked for.
+    let large = files.iter().filter(|entry| entry.store == Store::Current).map(|entry| entry.key.clone()).collect();
+    let mut latest = latest_copies(session, large, loaded)?;
 
     if files.is_empty() && folders.is_empty() && warnings.is_empty() {
         warnings.push("no file matches".into());
@@ -350,9 +371,9 @@ pub fn run(session: &Session, options: &Options) -> Result<RestoreReport> {
     let mut latest_copy_only = Vec::new();
     for entry in &mut files {
         if entry.store == Store::Current
-            && let Some(&latest) = latest_copies.get(&entry.key)
+            && let Some(newest) = latest.remove(&entry.key)
         {
-            *entry = latest.clone();
+            *entry = newest;
             latest_copy_only.push(entry.key.clone());
         }
     }
