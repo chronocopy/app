@@ -4,7 +4,7 @@ use std::{
     cell::RefCell,
     collections::HashSet,
     fs,
-    io::ErrorKind,
+    io::{self, ErrorKind},
     path::Path,
     sync::{
         Condvar, Mutex, PoisonError,
@@ -372,26 +372,13 @@ impl Copier<'_> {
             .with_context(|| format!("source {} is not in the config", key.source))
             .map_err(Failed::Stop)?;
         let path = source.path.join(key.path.as_str());
-        let attempt = || self.store_once(&path, transfer, on_bytes);
-        // A dropped connection often comes back, so a failed write gets a second try.
-        let result = attempt().or_else(|error| match error {
-            CopyError::Destination(_) => attempt(),
-            other => Err(other),
-        });
-        result.map_err(|error| match error {
+        retried(|| self.store_once(&path, transfer, on_bytes)).map_err(|error| match error {
             CopyError::Source(error) => Failed::Skip(format!("cannot read {key}, keeping its last backup: {error}")),
             CopyError::Changed => Failed::Skip(format!("{key} changed while it was read, keeping its last backup")),
             CopyError::Destination(error) if concerns_one_file(error.kind()) => {
                 Failed::Skip(format!("cannot store {key} on the share, keeping its last backup: {error}"))
             }
-            CopyError::Destination(error) => Failed::Stop(
-                Failure::new(
-                    Code::Repository,
-                    format!("cannot write to the repository: {error}"),
-                    "Check the NAS connection and its free space, then run the backup again.",
-                )
-                .into(),
-            ),
+            CopyError::Destination(error) => Failed::Stop(cannot_write(&error, "run the backup again")),
         })
     }
 
@@ -467,7 +454,21 @@ impl Drop for Claim<'_> {
     }
 }
 
-fn concerns_one_file(kind: ErrorKind) -> bool {
+/// A dropped connection often comes back, so a failed write gets a second try.
+pub(super) fn retried<T>(attempt: impl Fn() -> Result<T, CopyError>) -> Result<T, CopyError> {
+    attempt().or_else(|error| match error {
+        CopyError::Destination(_) => attempt(),
+        other => Err(other),
+    })
+}
+
+/// A failed write that is not one file's own fault, which ends the run.
+pub(super) fn cannot_write(error: &io::Error, again: &str) -> anyhow::Error {
+    let hint = format!("Check the NAS connection and its free space, then {again}.");
+    Failure::new(Code::Repository, format!("cannot write to the repository: {error}"), hint).into()
+}
+
+pub(super) fn concerns_one_file(kind: ErrorKind) -> bool {
     use ErrorKind::{DirectoryNotEmpty, InvalidFilename, InvalidInput, IsADirectory, NotADirectory};
     matches!(kind, DirectoryNotEmpty | InvalidFilename | InvalidInput | IsADirectory | NotADirectory)
 }

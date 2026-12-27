@@ -275,7 +275,7 @@ suddenly empty is skipped with a warning and its last backup stays as it was.
 | `others can read the password` | `chmod 600` the config file |
 | `… is newer than the last snapshot` | A backup was interrupted; run `backup` again |
 | `source … skipped` | The folder is missing or unreadable; check its path and the macOS privacy settings |
-| `DAMAGED` or `MISSING` from `check` | `backup` does not repair these by itself. Delete a damaged file on the NAS, after asking the person, then run `backup --rehash` |
+| `DAMAGED` or `MISSING` from `check` | `backup` does not repair these by itself. Run `check --repair`, which copies them again from this Mac and deletes nothing. What stays listed has no unchanged copy here; run it on the other Macs the list names |
 
 # Commands
 
@@ -292,7 +292,7 @@ Commands:
   backup       Copy new and changed files, and write a snapshot
   diff         Show what the next backup would copy, without changing anything
   status       Compare local sizes with what is on the NAS
-  check        Re-hash the stored files and report missing or damaged ones
+  check        Re-hash the stored files and report, or repair, missing or damaged ones
   cleanup      Delete history older than the retention period
   compress     Keep only the last snapshot of each older day
   purge        Remove matching files from every snapshot of this host
@@ -423,7 +423,7 @@ Options:
 ## `chronocopy check`
 
 ```text
-Re-hash the stored files and report missing or damaged ones
+Re-hash the stored files and report, or repair, missing or damaged ones
 
 Usage: chronocopy check [OPTIONS]
 
@@ -437,11 +437,17 @@ Options:
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
-      --no-progress
-          Do not show the percentage and each file on stderr while it runs
+      --repair
+          Copy missing and damaged files again from those on this Mac that still have the same content
+
+      --break-lock
+          Clear a lock left by a crashed run; look at `chronocopy ps` first
 
       --json
           Print the result as one JSON document on stdout
+
+      --no-progress
+          Do not show the percentage and each file on stderr while it runs
 
   -h, --help
           Print help
@@ -2020,6 +2026,13 @@ The `diff` command prints the same document as `backup` does, but with the schem
       "description": "Only existence and size were checked.",
       "type": "boolean"
     },
+    "repaired": {
+      "description": "Were missing or damaged, and `--repair` has written them again.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Problem"
+      }
+    },
     "unreadable": {
       "description": "Manifests that cannot be read.",
       "type": "array",
@@ -2040,6 +2053,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "manifests",
     "missing",
     "damaged",
+    "repaired",
     "unreadable",
     "warnings"
   ],

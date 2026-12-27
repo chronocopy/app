@@ -1,4 +1,5 @@
-//! `check`: is everything the manifests refer to still there and intact?
+//! `check`: is everything the manifests refer to still there and intact? With `--repair`, what is not is
+//! written again from this Mac.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -11,6 +12,7 @@ use serde::Serialize;
 
 use super::{
     Count, Report,
+    backup::{cannot_write, concerns_one_file, retried},
     progress::{Event, Outcome, Stage},
     session::Session,
 };
@@ -19,12 +21,25 @@ use crate::{
         failure::Exit,
         manifest::Manifest,
         refs::{Expected, LiveSet, StoredFile},
+        types::{FileKey, HostName},
     },
     infra::{
-        files::{hash_file, mtime_nanos, same_time},
+        config::Source,
+        files::{Copied, CopyError, hash_file, mtime_nanos, same_time},
         repo::Repo,
+        scan::would_back_up,
     },
 };
+
+#[derive(Debug, Clone, Copy)]
+pub struct Options {
+    /// Only existence and size.
+    pub quick: bool,
+    /// Write missing and damaged files again from this Mac.
+    pub repair: bool,
+    /// Only with `repair`, which is the only case that takes a lock.
+    pub break_lock: bool,
+}
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Problem {
@@ -43,6 +58,8 @@ pub struct CheckReport {
     pub manifests: u64,
     pub missing: Vec<Problem>,
     pub damaged: Vec<Problem>,
+    /// Were missing or damaged, and `--repair` has written them again.
+    pub repaired: Vec<Problem>,
     /// Manifests that cannot be read.
     pub unreadable: Vec<String>,
     pub warnings: Vec<String>,
@@ -90,17 +107,26 @@ fn inspect(session: &Session, file: &StoredFile, expected: Expected, quick: bool
     }
 }
 
-/// The backed-up files that need each of `wanted`, as `host: source/path`. Reads every manifest again,
-/// which is why `run` only asks when something is wrong.
-fn users(session: &Session, wanted: &BTreeSet<StoredFile>) -> Result<BTreeMap<StoredFile, BTreeSet<String>>> {
+/// A stored file that is missing or damaged.
+struct Broken {
+    file: StoredFile,
+    expected: Expected,
+    missing: bool,
+}
+
+/// The backed-up files that need one stored file.
+type Users = BTreeSet<(HostName, FileKey)>;
+
+/// Who needs each of `wanted`. Reads every manifest again, which is why `run` only asks when something is wrong.
+fn users(session: &Session, wanted: &BTreeSet<&StoredFile>) -> Result<BTreeMap<StoredFile, Users>> {
     let repo: &Repo = &session.repo;
-    let mut users: BTreeMap<StoredFile, BTreeSet<String>> = BTreeMap::new();
+    let mut users: BTreeMap<StoredFile, Users> = BTreeMap::new();
     for host in repo.hosts()? {
         let mut visit = |manifest: &Manifest| {
             for entry in manifest.stored() {
                 let file = StoredFile::of(&host, entry);
                 if wanted.contains(&file) {
-                    users.entry(file).or_default().insert(format!("{host}: {}", entry.key));
+                    users.entry(file).or_default().insert((host.clone(), entry.key.clone()));
                 }
             }
         };
@@ -116,16 +142,129 @@ fn users(session: &Session, wanted: &BTreeSet<StoredFile>) -> Result<BTreeMap<St
     Ok(users)
 }
 
-pub fn run(session: &Session, quick: bool) -> Result<CheckReport> {
-    let repo = &session.repo;
+/// The path inside the repository.
+fn stored(repo: &Repo, file: &StoredFile) -> String {
+    let path = repo.path_of(file);
+    path.strip_prefix(repo.root()).unwrap_or(&path).display().to_string()
+}
+
+/// Writes `broken` again from a file of this Mac that still has its content. `false` leaves it as it is:
+/// there is no such file, or a warning says what went wrong.
+fn repair(session: &Session, broken: &Broken, users: &Users, warnings: &mut Vec<String>) -> Result<bool> {
+    let Session { repo, config, .. } = session;
+    let Broken { file, expected, .. } = broken;
+    for (_, key) in users.iter().filter(|(host, _)| *host == config.host) {
+        session.interrupt.check()?;
+        let Some(source) = Source::find(&config.sources, &key.source) else { continue };
+        let path = source.path.join(key.path.as_str());
+        let candidate = would_back_up(source, key.path.as_str())
+            && fs::metadata(&path).is_ok_and(|metadata| metadata.len() == expected.size);
+        if !candidate {
+            continue;
+        }
+        match hash_file(&path, |count| session.progress.bytes(0, Stage::Reading, count)) {
+            Ok(hash) if hash == expected.hash => {}
+            Ok(_) => continue,
+            Err(error) => {
+                warnings.push(format!("cannot read {key} to repair with it: {error}"));
+                continue;
+            }
+        }
+        let copying = |count| session.progress.bytes(0, Stage::Copying, count);
+        let complete = |copied: &Copied| copied.hash == expected.hash && copied.size == expected.size;
+        let written = retried(|| match file {
+            StoredFile::Object(hash) => repo.put_object(&path, *hash, expected.mtime, &copying, complete),
+            StoredFile::Current(..) => repo.put(&path, file, expected.mtime, &copying, complete),
+        });
+        match written {
+            Ok(_) if matches!(inspect(session, file, *expected, false), State::Good) => return Ok(true),
+            Ok(_) => {
+                let name = stored(repo, file);
+                warnings.push(format!("{name} was written again, but does not read back as it should"));
+                return Ok(false);
+            }
+            Err(CopyError::Source(error)) => warnings.push(format!("cannot read {key} to repair with it: {error}")),
+            Err(CopyError::Changed) => warnings.push(format!("{key} changed while it was read to repair with it")),
+            Err(CopyError::Destination(error)) if concerns_one_file(error.kind()) => {
+                warnings.push(format!("cannot repair {} on the share: {error}", stored(repo, file)));
+                return Ok(false);
+            }
+            Err(CopyError::Destination(error)) => return Err(cannot_write(&error, "run the check again")),
+        }
+    }
+    Ok(false)
+}
+
+/// Repairs what was asked for, and lists each broken file as repaired or as still missing or damaged.
+fn settle(
+    session: &Session,
+    broken: &[Broken],
+    names: &BTreeMap<StoredFile, String>,
+    repairing: bool,
+    report: &mut CheckReport,
+) -> Result<()> {
+    let users = users(session, &broken.iter().map(|broken| &broken.file).collect())?;
+    if repairing {
+        session.progress.emit(Event::Phase("Repairing…"));
+        let bytes = broken.iter().map(|broken| broken.expected.size).sum();
+        session.progress.emit(Event::Start { files: broken.len() as u64, bytes });
+    }
+    let none = Users::new();
+    // Other Macs that need a file that is still broken, and may have its content.
+    let mut elsewhere = BTreeSet::new();
+    for broken in broken {
+        let users = users.get(&broken.file).unwrap_or(&none);
+        let mut repaired = false;
+        if repairing {
+            let name = names.get(&broken.file).map_or("", String::as_str);
+            session.progress.emit(Event::File { id: 0, name, size: broken.expected.size });
+            repaired = repair(session, broken, users, &mut report.warnings)?;
+            let outcome = match (repaired, broken.missing) {
+                (true, _) => Outcome::Done,
+                (false, true) => Outcome::Missing,
+                (false, false) => Outcome::Damaged,
+            };
+            session.progress.emit(Event::FileDone(0, outcome));
+        }
+        let problem = Problem {
+            stored: stored(&session.repo, &broken.file),
+            used_by: users.iter().map(|(host, key)| format!("{host}: {key}")).collect(),
+        };
+        if repaired {
+            report.repaired.push(problem);
+            continue;
+        }
+        elsewhere.extend(users.iter().map(|(host, _)| host).filter(|host| **host != session.config.host).cloned());
+        if broken.missing {
+            report.missing.push(problem);
+        } else {
+            report.damaged.push(problem);
+        }
+    }
+    if repairing && !elsewhere.is_empty() {
+        let hosts: Vec<_> = elsewhere.iter().map(HostName::as_str).collect();
+        report.warnings.push(format!(
+            "what is left may be repaired by running `chronocopy check --repair` on {}",
+            hosts.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+pub fn run(session: &Session, options: Options) -> Result<CheckReport> {
+    let Session { repo, config, .. } = session;
+    let Options { quick, repair, break_lock } = options;
+    // Held to the end, so that no backup or cleanup changes what is being repaired.
+    let lock = repair.then(|| repo.lock_for_backup(&config.host, break_lock)).transpose()?;
     let mut report = CheckReport {
         quick,
         checked: Count::default(),
         manifests: 0,
         missing: vec![],
         damaged: vec![],
+        repaired: vec![],
         unreadable: vec![],
-        warnings: vec![],
+        warnings: lock.iter().flat_map(|lock| lock.recovered.iter().cloned()).collect(),
     };
     session.progress.emit(Event::Phase("Reading snapshots…"));
     let mut live = LiveSet::default();
@@ -171,7 +310,7 @@ pub fn run(session: &Session, quick: bool) -> Result<CheckReport> {
         }
     }
 
-    let (mut missing, mut damaged) = (Vec::new(), Vec::new());
+    let mut broken = Vec::new();
     let files = live.iter().count() as u64;
     session.progress.emit(Event::Start { files, bytes: if quick { 0 } else { live.size() } });
     for (file, expected) in live.iter() {
@@ -189,36 +328,20 @@ pub fn run(session: &Session, quick: bool) -> Result<CheckReport> {
                 State::Newer => Outcome::Newer,
             },
         ));
-        let problem = || {
-            let path = repo.path_of(file);
-            Problem { stored: path.strip_prefix(repo.root()).unwrap_or(&path).display().to_string(), used_by: vec![] }
-        };
         match state {
             State::Good => {}
-            State::Missing => {
-                report.missing.push(problem());
-                missing.push(file.clone());
-            }
-            State::Damaged => {
-                report.damaged.push(problem());
-                damaged.push(file.clone());
+            State::Missing | State::Damaged => {
+                let missing = matches!(state, State::Missing);
+                broken.push(Broken { file: file.clone(), expected, missing });
             }
             State::Newer => report.warnings.push(format!(
                 "{} is newer than the last snapshot (interrupted backup); run `chronocopy backup`",
-                problem().stored
+                stored(repo, file)
             )),
         }
     }
-    if !(missing.is_empty() && damaged.is_empty()) {
-        let wanted: BTreeSet<StoredFile> = missing.iter().chain(&damaged).cloned().collect();
-        let users = users(session, &wanted)?;
-        let fill = |problems: &mut [Problem], files: &[StoredFile]| {
-            for (problem, file) in problems.iter_mut().zip(files) {
-                problem.used_by = users.get(file).into_iter().flatten().cloned().collect();
-            }
-        };
-        fill(&mut report.missing, &missing);
-        fill(&mut report.damaged, &damaged);
+    if !broken.is_empty() {
+        settle(session, &broken, &first_user, repair, &mut report)?;
     }
     Ok(report)
 }

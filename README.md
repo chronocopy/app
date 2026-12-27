@@ -291,7 +291,8 @@ chronocopy ps
 
 This lists the chronocopy processes on your Mac and the locks on the NAS, which also show a backup,
 cleanup, compress or purge that another computer is running. A `check`, `diff`, `status` or `restore` on another
-computer takes no lock, so it is not listed.
+computer takes no lock, so it is not listed. `check --repair` is the exception: it takes the same lock as a
+backup, so it is listed as one.
 
 ### In a window
 
@@ -560,6 +561,12 @@ a good idea to run `chronocopy check` from time to time, which reads the files s
 reports any damage, or `check --quick` if you only want to confirm that they are all there and have the
 right size.
 
+With `check --repair`, chronocopy also copies missing and damaged files to the NAS again, wherever a file on
+this Mac still has exactly the content that was backed up. It deletes nothing, and each copy is read back
+before it counts as repaired. Two things cannot be repaired this way, and they stay listed: older versions
+that are no longer on this Mac, and large files of another Mac, for which you run `check --repair` on that
+Mac. While it runs, no backup of this Mac and no cleanup, compress or purge can start.
+
 ## Scripts and AI agents
 
 If you want to use chronocopy from a script, add the `--json` option to get a single machine-readable
@@ -599,7 +606,7 @@ about each of them.
 | `others can read the password` | Restrict access to the config file with `chmod 600`. |
 | `… is newer than the last snapshot` | A backup was interrupted before it could finish, so simply run `chronocopy backup` again. |
 | `source … skipped` | The folder is missing or cannot be read. You may need to give your terminal access to it under System Settings → Privacy & Security. |
-| `DAMAGED` or `MISSING` from `check` | The stored files in question are no longer good, and `backup` will not repair them on its own. Delete the damaged file on the NAS and then run `chronocopy backup --rehash`. |
+| `DAMAGED` or `MISSING` from `check` | The stored files in question are no longer good, and `backup` will not repair them on its own. Run `chronocopy check --repair`. What stays listed has no unchanged copy on this Mac; if the list names another Mac, run it there as well. |
 
 For an explanation of every option that a command accepts, run `chronocopy help <command>`. You can
 also read about all the commands in [docs/commands.md](docs/commands.md).

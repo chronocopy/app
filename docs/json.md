@@ -491,6 +491,13 @@ The `diff` command prints the same document as `backup` does, but with the schem
       "description": "Only existence and size were checked.",
       "type": "boolean"
     },
+    "repaired": {
+      "description": "Were missing or damaged, and `--repair` has written them again.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Problem"
+      }
+    },
     "unreadable": {
       "description": "Manifests that cannot be read.",
       "type": "array",
@@ -511,6 +518,7 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "manifests",
     "missing",
     "damaged",
+    "repaired",
     "unreadable",
     "warnings"
   ],
