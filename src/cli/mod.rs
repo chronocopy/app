@@ -23,7 +23,7 @@ use clap_complete::Shell;
 use serde::Serialize;
 
 use self::{
-    args::{BackupArgs, Cli, Command, ConfigCommand, RepoCommand, ScheduleCommand},
+    args::{BackupArgs, Cli, Command, ConfigCommand, HostArgs, RepoCommand, ScheduleCommand},
     render::Text,
 };
 use crate::{
@@ -39,6 +39,7 @@ use crate::{
         failure::{Code, Exit, Failure},
         pattern::Selector,
         schedule::Hour,
+        types::HostName,
     },
     infra::{
         config::{Config, Location, default_path, expand},
@@ -132,6 +133,8 @@ struct Context {
     interrupt: Interrupt,
     progress: Progress,
     notify: Notifier,
+    /// `--host`, on the commands that read one.
+    host: Option<HostName>,
 }
 
 impl Context {
@@ -139,6 +142,11 @@ impl Context {
         if wanted {
             self.progress = progress::on_stderr();
         }
+        self
+    }
+
+    fn on_host(mut self, args: HostArgs) -> Self {
+        self.host = args.host;
         self
     }
 
@@ -155,7 +163,8 @@ impl Context {
         let notify = &*self.notify;
         let mut session = Session::open(self.config, self.no_mount, self.interrupt, notify)?;
         session.progress = self.progress;
-        let result = command(&session);
+        let switched = self.host.map_or(Ok(()), |host| session.switch_host(host));
+        let result = switched.and_then(|()| command(&session));
         warn(session.close(notify));
         result
     }
@@ -242,7 +251,7 @@ fn dispatch(cli: Cli) -> Result<Exit> {
     warn(config.warning.clone());
     let interrupt = Interrupt::install()?;
     let notify = notifier(&config);
-    let context = Context { config, no_mount, interrupt, progress: Progress::default(), notify };
+    let context = Context { config, no_mount, interrupt, progress: Progress::default(), notify, host: None };
     with_repository(command, context, &path, json)
 }
 
@@ -347,28 +356,30 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             let report = context.with_session(|s| purge::run(s, options, |preview| confirm::purge(preview, yes)))?;
             emit(&report, json)
         }
-        Command::Snapshots { max_age } => emit(&context.with_session(|s| history::list(s, now, max_age))?, json),
-        Command::Ls { state, level, files } => {
+        Command::Snapshots { host, max_age } => {
+            emit(&context.on_host(host).with_session(|s| history::list(s, now, max_age))?, json)
+        }
+        Command::Ls { host, state, level, files } => {
             let selector = context.selector(&files.patterns, &files.exclude)?;
             let (date, version, deleted) = (state.date, state.version, state.deleted);
             let options = history::LsOptions { date, version, deleted, level, selector };
-            emit(&context.with_session(|s| history::ls(s, &options))?, json)
+            emit(&context.on_host(host).with_session(|s| history::ls(s, &options))?, json)
         }
-        Command::Versions { all, since, patterns, exclude } => {
+        Command::Versions { host, all, since, patterns, exclude } => {
             let selector = context.selector(&patterns, &exclude)?;
             let options = history::VersionsOptions { selector, all, since };
-            emit(&context.with_session(|s| history::versions(s, &options))?, json)
+            emit(&context.on_host(host).with_session(|s| history::versions(s, &options))?, json)
         }
-        Command::Changes { from, to, files } => {
+        Command::Changes { host, from, to, files } => {
             let selector = context.selector(&files.patterns, &files.exclude)?;
             let options = changes::Options { from, to, selector };
-            emit(&context.with_session(|s| changes::run(s, &options))?, json)
+            emit(&context.on_host(host).with_session(|s| changes::run(s, &options))?, json)
         }
-        Command::Restore { state, to, overwrite, dry_run, no_progress, files } => {
+        Command::Restore { host, state, to, overwrite, dry_run, no_progress, files } => {
             let selector = context.selector(&files.patterns, &files.exclude)?;
             let (date, version, deleted) = (state.date, state.version, state.deleted);
             let options = restore::Options { date, version, deleted, to, selector, overwrite, dry_run };
-            let context = context.showing_progress(!(no_progress || dry_run || json));
+            let context = context.showing_progress(!(no_progress || dry_run || json)).on_host(host);
             emit(&context.with_session(|s| restore::run(s, &options))?, json)
         }
         Command::Repo(RepoCommand::Init) => {
@@ -378,6 +389,7 @@ fn with_repository(command: Command, context: Context, path: &Path, json: bool) 
             warn(link.close(notify));
             emit(&report?, json)
         }
+        Command::Repo(RepoCommand::Hosts) => emit(&context.with_session(history::hosts)?, json),
         Command::Repo(RepoCommand::Speedtest { size, count, break_lock, no_progress }) => {
             let options = speedtest::Options { size, rounds: count, break_lock, now };
             let context = context.showing_progress(!(no_progress || json));

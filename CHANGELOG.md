@@ -15,6 +15,9 @@ All notable changes to chronocopy are listed here. The format follows
 
 ### Added
 
+- `snapshots`, `ls`, `versions`, `changes` and `restore` take `--host <NAME>` to read what another Mac backed
+  up, without editing `host` in the config.
+- `repo hosts` lists the hosts that have backups in the repository.
 - Extended attributes, such as Finder tags, comments, custom icons and resource forks, are backed up and
   restored, for files and folders. A change of them alone is recorded without copying the file again
   (`attributes_changed` in `--json`).

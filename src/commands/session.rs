@@ -5,13 +5,15 @@ use std::{
     rc::Rc,
 };
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 use super::progress::{Event, Progress};
 use crate::{
     domain::{
+        failure::{Code, Failure},
         manifest::Manifest,
         plan::{self, Inputs, Plan},
+        types::HostName,
     },
     infra::{
         config::{Config, Location},
@@ -82,6 +84,22 @@ impl Session {
     pub fn close(self, notify: Notify) -> Option<String> {
         self.progress.emit(Event::End);
         self.link.close(notify)
+    }
+
+    /// Reads the snapshots of another host from here on. A name that the repository does not have is
+    /// refused, so that a typo does not look like a host without snapshots.
+    pub fn switch_host(&mut self, host: HostName) -> Result<()> {
+        let hosts = self.repo.hosts()?;
+        if !hosts.contains(&host) {
+            let names: Vec<_> = hosts.iter().map(HostName::as_str).collect();
+            let there = match names.as_slice() {
+                [] => "It has no backups yet.".into(),
+                names => format!("It has: {}. See `chronocopy repo hosts`.", names.join(", ")),
+            };
+            bail!(Failure::new(Code::NotFound, format!("there is no host {host} in the repository"), there));
+        }
+        self.config.host = host;
+        Ok(())
     }
 
     /// Scans the sources and compares them with the last backup.

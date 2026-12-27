@@ -99,12 +99,17 @@ chronocopy restore --deleted --to ~/Restore 'docs/old-notes.md'
 
 ## Restore a whole Mac
 
-If you are moving to a new machine, first make sure that the config file on the new Mac uses the same
-`host` name as the old one did, and then restore everything from the latest backup.
+On a new machine, or when one is lost, look up the name that the old Mac had in the repository, and
+restore everything from its latest backup. The `host` in the new config file does not need to change.
+`snapshots`, `ls`, `versions` and `changes` take `--host` too.
 
 ```bash
-chronocopy restore --date latest --to ~/Restore
+chronocopy repo hosts
+chronocopy restore --host old-mac --date latest --to ~/Restore
 ```
+
+A real path such as `~/Documents` is looked up in the sources of this config, so use `<source>/<glob>`
+patterns where the old Mac had other folders.
 
 ## See what changed since the last backup
 
@@ -573,6 +578,9 @@ Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
+      --host <NAME>
+          Read the snapshots of this host instead of your own; `repo hosts` lists them
+
       --max-age <DURATION>
           Exit with code 5 if the newest snapshot is older than this, such as 26h or 2d. A backup that finds nothing to change writes no snapshot, so use more than your longest stretch without changes
 
@@ -601,20 +609,23 @@ Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
+      --host <NAME>
+          Read the snapshots of this host instead of your own; `repo hosts` lists them
+
       --date <DATE>
           Snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
+      --json
+          Print the result as one JSON document on stdout
+
       --version <~N>
           Version of each file instead of a snapshot: ~0 is the newest; quote it, as in '~1'
 
       --deleted
           The last version of kept deleted files instead
-
-      --json
-          Print the result as one JSON document on stdout
 
       --level <N>
           Add up the files by folder, N deep, instead of listing them; 0 shows only totals
@@ -638,23 +649,26 @@ Arguments:
           Files, as <source>/<glob> or a real path
 
 Options:
-      --all
-          Also show snapshots where nothing changed
-
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
+      --host <NAME>
+          Read the snapshots of this host instead of your own; `repo hosts` lists them
+
+      --all
+          Also show snapshots where nothing changed
+
       --no-mount
           Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
 
       --since <DATE>
           Only from this date on
 
       --exclude <PATTERN>
           Leave these out, as <source>/<glob> or a real path
-
-      --json
-          Print the result as one JSON document on stdout
 
   -h, --help
           Print help
@@ -675,20 +689,23 @@ Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
+      --host <NAME>
+          Read the snapshots of this host instead of your own; `repo hosts` lists them
+
       --from <DATE>
           Older snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N, counted from the newest [default: the one before --to]
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
+      --json
+          Print the result as one JSON document on stdout
+
       --to <DATE>
           Newer snapshot, in the same forms [default: latest]
 
       --exclude <PATTERN>
           Leave these out, as <source>/<glob> or a real path
-
-      --json
-          Print the result as one JSON document on stdout
 
   -h, --help
           Print help
@@ -709,20 +726,23 @@ Options:
       --config <FILE>
           Config file [default: ~/.config/chronocopy/config.toml]
 
+      --host <NAME>
+          Read the snapshots of this host instead of your own; `repo hosts` lists them
+
       --date <DATE>
           Snapshot: 2026-12-20, 2026-12-20T15:05, a snapshot id, latest or ~N
 
       --no-mount
           Use an existing mount of the SMB share instead of connecting
 
+      --json
+          Print the result as one JSON document on stdout
+
       --version <~N>
           Version of each file instead of a snapshot: ~0 is the newest; quote it, as in '~1'
 
       --deleted
           The last version of kept deleted files instead
-
-      --json
-          Print the result as one JSON document on stdout
 
       --to <DIR>
           Target folder
@@ -802,6 +822,7 @@ Usage: chronocopy repo [OPTIONS] <COMMAND>
 
 Commands:
   init       Create the repository on the NAS
+  hosts      List the hosts that have backups in the repository
   speedtest  Measure how fast the NAS takes and gives back one large file and 1,000 small ones
 
 Options:
@@ -824,6 +845,27 @@ Options:
 Create the repository on the NAS
 
 Usage: chronocopy repo init [OPTIONS]
+
+Options:
+      --config <FILE>
+          Config file [default: ~/.config/chronocopy/config.toml]
+
+      --no-mount
+          Use an existing mount of the SMB share instead of connecting
+
+      --json
+          Print the result as one JSON document on stdout
+
+  -h, --help
+          Print help
+```
+
+## `chronocopy repo hosts`
+
+```text
+List the hosts that have backups in the repository
+
+Usage: chronocopy repo hosts [OPTIONS]
 
 Options:
       --config <FILE>
@@ -3425,6 +3467,67 @@ The `diff` command prints the same document as `backup` does, but with the schem
     "repository",
     "warnings"
   ]
+}
+```
+
+
+## `chronocopy.hosts/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HostsReport",
+  "type": "object",
+  "properties": {
+    "hosts": {
+      "description": "In name order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/HostInfo"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "hosts",
+    "warnings"
+  ],
+  "$defs": {
+    "HostInfo": {
+      "type": "object",
+      "properties": {
+        "latest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "name": {
+          "type": "string"
+        },
+        "snapshots": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "this_mac": {
+          "description": "The `host` of this config.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "this_mac",
+        "snapshots"
+      ]
+    }
+  }
 }
 ```
 

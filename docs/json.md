@@ -1891,6 +1891,67 @@ The `diff` command prints the same document as `backup` does, but with the schem
 ```
 
 
+## `chronocopy.hosts/1`
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HostsReport",
+  "type": "object",
+  "properties": {
+    "hosts": {
+      "description": "In name order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/HostInfo"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "hosts",
+    "warnings"
+  ],
+  "$defs": {
+    "HostInfo": {
+      "type": "object",
+      "properties": {
+        "latest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "name": {
+          "type": "string"
+        },
+        "snapshots": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "this_mac": {
+          "description": "The `host` of this config.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "this_mac",
+        "snapshots"
+      ]
+    }
+  }
+}
+```
+
+
 ## `chronocopy.speedtest/1`
 
 ```json
